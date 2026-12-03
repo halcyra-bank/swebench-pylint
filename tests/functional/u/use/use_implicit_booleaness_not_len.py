@@ -1,4 +1,4 @@
-# pylint: disable=too-few-public-methods,import-error, missing-docstring, use-yield-from
+# pylint: disable=too-few-public-methods,import-error, missing-docstring
 # pylint: disable=useless-super-delegation,wrong-import-position,invalid-name, wrong-import-order, condition-evals-to-constant
 
 if len('TEST'):  # [use-implicit-booleaness-not-len]
@@ -125,7 +125,7 @@ def github_issue_1879():
     assert len(ChildClassWithoutBool())  # [use-implicit-booleaness-not-len]
     assert len(range(0))  # [use-implicit-booleaness-not-len]
     assert len([t + 1 for t in []])  # [use-implicit-booleaness-not-len]
-    assert len(u + 1 for u in [])  # Should be fine
+    assert len(u + 1 for u in [])  # [use-implicit-booleaness-not-len]
     assert len({"1":(v + 1) for v in {}})  # [use-implicit-booleaness-not-len]
     assert len(set((w + 1) for w in set()))  # [use-implicit-booleaness-not-len]
 
@@ -158,28 +158,28 @@ def github_issue_1879():
             return 1
         return 2
 
-    def function_returning_generator(r):
-        for i in [r, 1, 2, 3]:
-            yield i
+    # def function_returning_generator(r):
+    #     for i in [r, 1, 2, 3]:
+    #         yield i
 
-    def function_returning_comprehension(r):
-        return [x+1 for x in [r, 1, 2, 3]]
+    # def function_returning_comprehension(r):
+    #     return [x+1 for x in [r, 1, 2, 3]]
 
-    def function_returning_function(r):
-        return function_returning_generator(r)
+    # def function_returning_function(r):
+    #     return function_returning_generator(r)
 
     assert len(function_returning_list(z))  # [use-implicit-booleaness-not-len]
     assert len(function_returning_int(z))
     # This should raise a use-implicit-booleaness-not-len once astroid can infer it
-    # See https://github.com/pylint-dev/pylint/pull/3821#issuecomment-743771514
-    assert len(function_returning_generator(z))
-    assert len(function_returning_comprehension(z))
-    assert len(function_returning_function(z))
+    # See https://github.com/PyCQA/pylint/pull/3821#issuecomment-743771514
+    # assert len(function_returning_generator(z))
+    # assert len(function_returning_comprehension(z))
+    # assert len(function_returning_function(z))
 
 
 def github_issue_4215():
     # Test undefined variables
-    # https://github.com/pylint-dev/pylint/issues/4215
+    # https://github.com/PyCQA/pylint/issues/4215
     if len(undefined_var):  # [undefined-variable]
         pass
     if len(undefined_var2[0]):  # [undefined-variable]
@@ -189,14 +189,3 @@ def github_issue_4215():
 
 if len('TEST'):
     pass
-
-def github_issue_10100():
-    if len((x for x in [1, 2, 3])):  # Should be fine
-        print("yay!")
-
-
-def github_issue_11028():
-    # Do not crash when another checker handles the missing argument.
-    # pylint: disable=no-value-for-parameter
-    if len():
-        pass

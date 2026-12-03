@@ -1,13 +1,13 @@
-include README.rst
-include requirements_test_min.txt
-include requirements_test_pre_commit.txt
-include requirements_test.txt
-include tox.ini
-graft doc
-graft examples
-graft script
-graft tests
-prune doc/_build
-prune tests/.pylint_primer_tests
-global-exclude __pycache__
-global-exclude *.py[co]
+recursive-exclude pylint *.rst
+prune .github
+prune doc
+prune elisp
+prune examples
+prune tests
+prune script
+exclude .*
+exclude Dockerfile
+exclude README.rst
+exclude pylintrc
+exclude requirements_*.txt
+exclude tox.ini

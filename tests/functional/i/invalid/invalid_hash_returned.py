@@ -1,19 +1,19 @@
 """Check invalid value returned by __hash__ """
 
-# pylint: disable=too-few-public-methods,missing-docstring,import-error,unnecessary-lambda-assignment
+# pylint: disable=too-few-public-methods,missing-docstring,import-error,useless-object-inheritance,unnecessary-lambda-assignment
 import six
 
 from missing import Missing
 
 
-class FirstGoodHash:
+class FirstGoodHash(object):
     """__hash__ returns <type 'int'>"""
 
     def __hash__(self):
         return 1
 
 
-class SecondGoodHash:
+class SecondGoodHash(object):
     """__hash__ returns <type 'int'>"""
 
     def __hash__(self):
@@ -26,45 +26,45 @@ class HashMetaclass(type):
 
 
 @six.add_metaclass(HashMetaclass)
-class ThirdGoodHash:
+class ThirdGoodHash(object):
     """Hash through the metaclass."""
 
 
-class FirstBadHash:
+class FirstBadHash(object):
     """ __hash__ returns a dict """
 
     def __hash__(self):  # [invalid-hash-returned]
         return {}
 
 
-class SecondBadHash:
+class SecondBadHash(object):
     """ __hash__ returns str """
 
     def __hash__(self):  # [invalid-hash-returned]
         return "True"
 
 
-class ThirdBadHash:
+class ThirdBadHash(object):
     """ __hash__ returns a float"""
 
     def __hash__(self):  # [invalid-hash-returned]
         return 1.11
 
 
-class FourthBadHash:
+class FourthBadHash(object):
     """ __hash__ returns node which does not have 'value' in AST """
 
     def __hash__(self):  # [invalid-hash-returned]
         return lambda: 3
 
 
-class AmbigousHash:
+class AmbigousHash(object):
     """ Uninferable return value """
 
     __hash__ = lambda self: Missing
 
 
-class AnotherAmbiguousHash:
+class AnotherAmbiguousHash(object):
     """Potential uninferable return value"""
 
     def __hash__(self):

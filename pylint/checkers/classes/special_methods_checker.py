@@ -1,36 +1,26 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 """Special methods checker and helper function's module."""
 
-from __future__ import annotations
-
-from collections.abc import Callable
-
 import astroid
-from astroid import bases, nodes, util
-from astroid.context import InferenceContext
-from astroid.typing import InferenceResult
+from astroid import nodes
 
 from pylint.checkers import BaseChecker
 from pylint.checkers.utils import (
     PYMETHODS,
     SPECIAL_METHODS_PARAMS,
     decorated_with,
+    is_function_body_ellipsis,
     only_required_for_messages,
     safe_infer,
 )
-from pylint.lint.pylinter import PyLinter
 
 NEXT_METHOD = "__next__"
 
 
-def _safe_infer_call_result(
-    node: nodes.FunctionDef,
-    caller: nodes.FunctionDef,
-    context: InferenceContext | None = None,
-) -> InferenceResult | None:
+def _safe_infer_call_result(node, caller, context=None):
     """Safely infer the return value of a function.
 
     Returns None if inference failed or if there is some ambiguity (more than
@@ -141,11 +131,9 @@ class SpecialMethodsChecker(BaseChecker):
         ),
     }
 
-    def __init__(self, linter: PyLinter) -> None:
+    def __init__(self, linter=None):
         super().__init__(linter)
-        self._protocol_map: dict[
-            str, Callable[[nodes.FunctionDef, InferenceResult], None]
-        ] = {
+        self._protocol_map = {
             "__iter__": self._check_iter,
             "__len__": self._check_len,
             "__bool__": self._check_bool,
@@ -179,20 +167,21 @@ class SpecialMethodsChecker(BaseChecker):
         if not node.is_method():
             return
 
-        # Inferring the return value is expensive, so only do it for the special
-        # methods whose return type is checked.
-        if node.name in self._protocol_map:
-            inferred = _safe_infer_call_result(node, node)
-            # Only want to check types that we are able to infer
-            if inferred:
-                self._protocol_map[node.name](node, inferred)
+        inferred = _safe_infer_call_result(node, node)
+        # Only want to check types that we are able to infer
+        if (
+            inferred
+            and node.name in self._protocol_map
+            and not is_function_body_ellipsis(node)
+        ):
+            self._protocol_map[node.name](node, inferred)
 
         if node.name in PYMETHODS:
             self._check_unexpected_method_signature(node)
 
     visit_asyncfunctiondef = visit_functiondef
 
-    def _check_unexpected_method_signature(self, node: nodes.FunctionDef) -> None:
+    def _check_unexpected_method_signature(self, node):
         expected_params = SPECIAL_METHODS_PARAMS[node.name]
 
         if expected_params is None:
@@ -218,9 +207,8 @@ class SpecialMethodsChecker(BaseChecker):
             # tuple, although the user should implement the method
             # to take all of them in consideration.
             emit = mandatory not in expected_params
-            # mypy thinks that expected_params has type tuple[int, int] | int | None
-            # But at this point it must be 'tuple[int, int]' because of the type check
-            expected_params = f"between {expected_params[0]} or {expected_params[1]}"  # type: ignore[assignment]
+            # pylint: disable-next=consider-using-f-string
+            expected_params = "between %d or %d" % expected_params
         else:
             # If the number of mandatory parameters doesn't
             # suffice, the expected parameters for this
@@ -243,147 +231,138 @@ class SpecialMethodsChecker(BaseChecker):
             )
 
     @staticmethod
-    def _is_wrapped_type(node: InferenceResult, type_: str) -> bool:
-        """Check whether ``node`` is an instance of the builtin ``type_``.
-
-        Instances of subclasses of the builtin type are accepted too: returning
-        ``self`` from the ``__str__`` of a ``str`` subclass or a ``namedtuple``
-        from ``__getnewargs__`` is valid.
-        """
+    def _is_wrapped_type(node, type_):
         return (
-            isinstance(node, bases.Instance)
+            isinstance(node, astroid.Instance)
+            and node.name == type_
             and not isinstance(node, nodes.Const)
-            and node.is_subtype_of(f"builtins.{type_}")
         )
 
     @staticmethod
-    def _is_int(node: InferenceResult) -> bool:
+    def _is_int(node):
         if SpecialMethodsChecker._is_wrapped_type(node, "int"):
             return True
 
         return isinstance(node, nodes.Const) and isinstance(node.value, int)
 
     @staticmethod
-    def _is_str(node: InferenceResult) -> bool:
+    def _is_str(node):
         if SpecialMethodsChecker._is_wrapped_type(node, "str"):
             return True
 
         return isinstance(node, nodes.Const) and isinstance(node.value, str)
 
     @staticmethod
-    def _is_bool(node: InferenceResult) -> bool:
+    def _is_bool(node):
         if SpecialMethodsChecker._is_wrapped_type(node, "bool"):
             return True
 
         return isinstance(node, nodes.Const) and isinstance(node.value, bool)
 
     @staticmethod
-    def _is_bytes(node: InferenceResult) -> bool:
+    def _is_bytes(node):
         if SpecialMethodsChecker._is_wrapped_type(node, "bytes"):
             return True
 
         return isinstance(node, nodes.Const) and isinstance(node.value, bytes)
 
     @staticmethod
-    def _is_tuple(node: InferenceResult) -> bool:
+    def _is_tuple(node):
         if SpecialMethodsChecker._is_wrapped_type(node, "tuple"):
             return True
 
         return isinstance(node, nodes.Const) and isinstance(node.value, tuple)
 
     @staticmethod
-    def _is_dict(node: InferenceResult) -> bool:
+    def _is_dict(node):
         if SpecialMethodsChecker._is_wrapped_type(node, "dict"):
             return True
 
         return isinstance(node, nodes.Const) and isinstance(node.value, dict)
 
     @staticmethod
-    def _is_iterator(node: InferenceResult) -> bool:
-        match node:
-            case bases.Generator():
-                # Generators can be iterated.
+    def _is_iterator(node):
+        if node is astroid.Uninferable:
+            # Just ignore Uninferable objects.
+            return True
+        if isinstance(node, astroid.bases.Generator):
+            # Generators can be iterated.
+            return True
+        if isinstance(node, nodes.ComprehensionScope):
+            # Comprehensions can be iterated.
+            return True
+
+        if isinstance(node, astroid.Instance):
+            try:
+                node.local_attr(NEXT_METHOD)
                 return True
-            case nodes.ComprehensionScope():
-                # Comprehensions can be iterated.
-                return True
-            case bases.Instance():
+            except astroid.NotFoundError:
+                pass
+        elif isinstance(node, nodes.ClassDef):
+            metaclass = node.metaclass()
+            if metaclass and isinstance(metaclass, nodes.ClassDef):
                 try:
-                    node.local_attr(NEXT_METHOD)
+                    metaclass.local_attr(NEXT_METHOD)
                     return True
                 except astroid.NotFoundError:
                     pass
-            case nodes.ClassDef():
-                metaclass = node.metaclass()
-                if metaclass and isinstance(metaclass, nodes.ClassDef):
-                    try:
-                        metaclass.local_attr(NEXT_METHOD)
-                        return True
-                    except astroid.NotFoundError:
-                        pass
         return False
 
-    def _check_iter(self, node: nodes.FunctionDef, inferred: InferenceResult) -> None:
+    def _check_iter(self, node, inferred):
         if not self._is_iterator(inferred):
             self.add_message("non-iterator-returned", node=node)
 
-    def _check_len(self, node: nodes.FunctionDef, inferred: InferenceResult) -> None:
+    def _check_len(self, node, inferred):
         if not self._is_int(inferred):
             self.add_message("invalid-length-returned", node=node)
         elif isinstance(inferred, nodes.Const) and inferred.value < 0:
             self.add_message("invalid-length-returned", node=node)
 
-    def _check_bool(self, node: nodes.FunctionDef, inferred: InferenceResult) -> None:
+    def _check_bool(self, node, inferred):
         if not self._is_bool(inferred):
             self.add_message("invalid-bool-returned", node=node)
 
-    def _check_index(self, node: nodes.FunctionDef, inferred: InferenceResult) -> None:
+    def _check_index(self, node, inferred):
         if not self._is_int(inferred):
             self.add_message("invalid-index-returned", node=node)
 
-    def _check_repr(self, node: nodes.FunctionDef, inferred: InferenceResult) -> None:
+    def _check_repr(self, node, inferred):
         if not self._is_str(inferred):
             self.add_message("invalid-repr-returned", node=node)
 
-    def _check_str(self, node: nodes.FunctionDef, inferred: InferenceResult) -> None:
+    def _check_str(self, node, inferred):
         if not self._is_str(inferred):
             self.add_message("invalid-str-returned", node=node)
 
-    def _check_bytes(self, node: nodes.FunctionDef, inferred: InferenceResult) -> None:
+    def _check_bytes(self, node, inferred):
         if not self._is_bytes(inferred):
             self.add_message("invalid-bytes-returned", node=node)
 
-    def _check_hash(self, node: nodes.FunctionDef, inferred: InferenceResult) -> None:
+    def _check_hash(self, node, inferred):
         if not self._is_int(inferred):
             self.add_message("invalid-hash-returned", node=node)
 
-    def _check_length_hint(
-        self, node: nodes.FunctionDef, inferred: InferenceResult
-    ) -> None:
+    def _check_length_hint(self, node, inferred):
         if not self._is_int(inferred):
             self.add_message("invalid-length-hint-returned", node=node)
         elif isinstance(inferred, nodes.Const) and inferred.value < 0:
             self.add_message("invalid-length-hint-returned", node=node)
 
-    def _check_format(self, node: nodes.FunctionDef, inferred: InferenceResult) -> None:
+    def _check_format(self, node, inferred):
         if not self._is_str(inferred):
             self.add_message("invalid-format-returned", node=node)
 
-    def _check_getnewargs(
-        self, node: nodes.FunctionDef, inferred: InferenceResult
-    ) -> None:
+    def _check_getnewargs(self, node, inferred):
         if not self._is_tuple(inferred):
             self.add_message("invalid-getnewargs-returned", node=node)
 
-    def _check_getnewargs_ex(
-        self, node: nodes.FunctionDef, inferred: InferenceResult
-    ) -> None:
+    def _check_getnewargs_ex(self, node, inferred):
         if not self._is_tuple(inferred):
             self.add_message("invalid-getnewargs-ex-returned", node=node)
             return
 
         if not isinstance(inferred, nodes.Tuple):
-            # If it's not an nodes.Tuple we can't analyze it further
+            # If it's not an astroid.Tuple we can't analyze it further
             return
 
         found_error = False
@@ -395,10 +374,11 @@ class SpecialMethodsChecker(BaseChecker):
                 (inferred.elts[0], self._is_tuple),
                 (inferred.elts[1], self._is_dict),
             ):
-                if isinstance(arg, (nodes.Call, nodes.Name)):
+
+                if isinstance(arg, nodes.Call):
                     arg = safe_infer(arg)
 
-                if arg and not isinstance(arg, util.UninferableBase):
+                if arg and arg is not astroid.Uninferable:
                     if not check(arg):
                         found_error = True
                         break

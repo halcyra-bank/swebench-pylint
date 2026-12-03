@@ -1,21 +1,18 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 """Handle diagram generation options for class diagram or default diagrams."""
 
 from __future__ import annotations
 
 import argparse
-import warnings
-from collections.abc import Generator, Sequence
+from collections.abc import Generator
 from typing import Any
 
 import astroid
 from astroid import nodes
-from astroid.modutils import is_stdlib_module
 
-from pylint.exceptions import InvalidArgsError
 from pylint.pyreverse.diagrams import ClassDiagram, PackageDiagram
 from pylint.pyreverse.inspector import Linker, Project
 from pylint.pyreverse.utils import LocalsVisitor
@@ -29,50 +26,17 @@ class DiaDefGenerator:
     def __init__(self, linker: Linker, handler: DiadefsHandler) -> None:
         """Common Diagram Handler initialization."""
         self.config = handler.config
-        self.args = handler.args
         self.module_names: bool = False
         self._set_default_options()
         self.linker = linker
         self.classdiagram: ClassDiagram  # defined by subclasses
-        # Only pre-calculate depths if user has requested a max_depth
-        if handler.config.max_depth is not None:
-            # Detect which of the args are leaf nodes
-            leaf_nodes = self.get_leaf_nodes()
-
-            # Emit a warning if any of the args are not leaf nodes
-            diff = set(self.args).difference(set(leaf_nodes))
-            if len(diff) > 0:
-                warnings.warn(
-                    "Detected nested names within the specified packages. "
-                    f"The following packages: {sorted(diff)} will be ignored for "
-                    f"depth calculations, using only: {sorted(leaf_nodes)} as the base for limiting "
-                    "package depth.",
-                    stacklevel=2,
-                )
-
-            self.args_depths = {module: module.count(".") for module in leaf_nodes}
 
     def get_title(self, node: nodes.ClassDef) -> str:
         """Get title for objects."""
         title = node.name
         if self.module_names:
             title = f"{node.root().name}.{title}"
-        return title  # type: ignore[no-any-return]
-
-    def get_leaf_nodes(self) -> list[str]:
-        """
-        Get the leaf nodes from the list of args in the generator.
-
-        A leaf node is one that is not a prefix (with an extra dot) of any other node.
-        """
-        return [
-            module
-            for module in self.args
-            if not any(
-                other != module and other.startswith(module + ".")
-                for other in self.args
-            )
-        ]
+        return title
 
     def _set_option(self, option: bool | None) -> bool:
         """Activate some options if not explicitly deactivated."""
@@ -102,40 +66,11 @@ class DiaDefGenerator:
         """Help function for search levels."""
         return self.anc_level, self.association_level
 
-    def _should_include_by_depth(self, node: nodes.NodeNG) -> bool:
-        """Check if a node should be included based on depth.
-
-        A node will be included if it is at or below the max_depth relative to the
-        specified base packages. A node is considered to be a base package if it is the
-        deepest package in the list of specified packages. In other words the base nodes
-        are the leaf nodes of the specified package tree.
-        """
-        # If max_depth is not set, include all nodes
-        if self.config.max_depth is None:
-            return True
-
-        # Calculate the absolute depth of the node
-        name = node.root().name
-        absolute_depth = name.count(".")
-
-        # Retrieve the base depth to compare against
-        relative_depth = next(
-            (v for k, v in self.args_depths.items() if name.startswith(k)), None
-        )
-        return relative_depth is not None and bool(
-            (absolute_depth - relative_depth) <= self.config.max_depth
-        )
-
     def show_node(self, node: nodes.ClassDef) -> bool:
-        """Determine if node should be shown based on config."""
-        if node.root().name == "builtins":
-            return self.config.show_builtin  # type: ignore[no-any-return]
-
-        if is_stdlib_module(node.root().name):
-            return self.config.show_stdlib  # type: ignore[no-any-return]
-
-        # Filter node by depth
-        return self._should_include_by_depth(node)
+        """True if builtins and not show_builtins."""
+        if self.config.show_builtin:
+            return True
+        return node.root().name != "builtins"
 
     def add_class(self, node: nodes.ClassDef) -> None:
         """Visit one class and add it to diagram."""
@@ -144,7 +79,7 @@ class DiaDefGenerator:
 
     def get_ancestors(
         self, node: nodes.ClassDef, level: int
-    ) -> Generator[nodes.ClassDef]:
+    ) -> Generator[nodes.ClassDef, None, None]:
         """Return ancestor nodes of a class node."""
         if level == 0:
             return
@@ -155,13 +90,12 @@ class DiaDefGenerator:
 
     def get_associated(
         self, klass_node: nodes.ClassDef, level: int
-    ) -> Generator[nodes.ClassDef]:
+    ) -> Generator[nodes.ClassDef, None, None]:
         """Return associated nodes of a class node."""
         if level == 0:
             return
-        info = self.linker.class_info[klass_node]
-        for association_nodes in list(info.instance_attrs_type.values()) + list(
-            info.locals_type.values()
+        for association_nodes in list(klass_node.instance_attrs_type.values()) + list(
+            klass_node.locals_type.values()
         ):
             for node in association_nodes:
                 if isinstance(node, astroid.Instance):
@@ -204,11 +138,11 @@ class DefaultDiadefGenerator(LocalsVisitor, DiaDefGenerator):
         mode = self.config.mode
         if len(node.modules) > 1:
             self.pkgdiagram: PackageDiagram | None = PackageDiagram(
-                f"packages {node.name}", mode, self.linker
+                f"packages {node.name}", mode
             )
         else:
             self.pkgdiagram = None
-        self.classdiagram = ClassDiagram(f"classes {node.name}", mode, self.linker)
+        self.classdiagram = ClassDiagram(f"classes {node.name}", mode)
 
     def leave_project(self, _: Project) -> Any:
         """Leave the pyreverse.utils.Project node.
@@ -220,16 +154,16 @@ class DefaultDiadefGenerator(LocalsVisitor, DiaDefGenerator):
         return (self.classdiagram,)
 
     def visit_module(self, node: nodes.Module) -> None:
-        """Visit an nodes.Module node.
+        """Visit an astroid.Module node.
 
         add this class to the package diagram definition
         """
-        if self.pkgdiagram and self._should_include_by_depth(node):
+        if self.pkgdiagram:
             self.linker.visit(node)
             self.pkgdiagram.add_object(node.name, node)
 
     def visit_classdef(self, node: nodes.ClassDef) -> None:
-        """Visit an nodes.Class node.
+        """Visit an astroid.Class node.
 
         add this class to the class diagram definition
         """
@@ -237,8 +171,8 @@ class DefaultDiadefGenerator(LocalsVisitor, DiaDefGenerator):
         self.extract_classes(node, anc_level, association_level)
 
     def visit_importfrom(self, node: nodes.ImportFrom) -> None:
-        """Visit nodes.ImportFrom  and catch modules for package diagram."""
-        if self.pkgdiagram and self._should_include_by_depth(node):
+        """Visit astroid.ImportFrom  and catch modules for package diagram."""
+        if self.pkgdiagram:
             self.pkgdiagram.add_from_depend(node, node.modname)
 
 
@@ -247,52 +181,19 @@ class ClassDiadefGenerator(DiaDefGenerator):
     given class.
     """
 
-    def class_diagram(self, project: Project, klass: str) -> ClassDiagram:
+    def class_diagram(self, project: Project, klass: nodes.ClassDef) -> ClassDiagram:
         """Return a class diagram definition for the class and related classes."""
-        klass_name = klass
-        self.classdiagram = ClassDiagram(klass, self.config.mode, self.linker)
+        self.classdiagram = ClassDiagram(klass, self.config.mode)
         if len(project.modules) > 1:
-            if "." not in klass:
-                raise InvalidArgsError(
-                    f"Class name {klass!r} must be fully qualified when multiple modules are analyzed."
-                )
-            module_name, klass = klass.rsplit(".", 1)
-            try:
-                module = project.get_module(module_name)
-            except KeyError as exc:
-                raise InvalidArgsError(
-                    f"Module {module_name!r} is not part of the project."
-                ) from exc
+            module, klass = klass.rsplit(".", 1)
+            module = project.get_module(module)
         else:
             module = project.modules[0]
             klass = klass.split(".")[-1]
-        class_node: nodes.ClassDef | None = None
-        uninferable = False
-        try:
-            for inferred in module.ilookup(klass):
-                if isinstance(inferred, nodes.ClassDef):
-                    class_node = inferred
-                    break
-                if inferred is astroid.Uninferable:
-                    uninferable = True
-        except astroid.InferenceError as exc:
-            raise InvalidArgsError(
-                f"Unable to resolve class {klass_name!r} in module {module.name!r}."
-            ) from exc
-
-        if class_node is None:
-            if uninferable:
-                warnings.warn(
-                    f"Unable to infer requested class {klass_name!r}; generated diagram will be empty.",
-                    stacklevel=2,
-                )
-                return self.classdiagram
-            raise InvalidArgsError(
-                f"Requested target {klass_name!r} in module {module.name!r} is not a class."
-            )
+        klass = next(module.ilookup(klass))
 
         anc_level, association_level = self._get_levels()
-        self.extract_classes(class_node, anc_level, association_level)
+        self.extract_classes(klass, anc_level, association_level)
         return self.classdiagram
 
 
@@ -302,9 +203,8 @@ class ClassDiadefGenerator(DiaDefGenerator):
 class DiadefsHandler:
     """Get diagram definitions from user (i.e. xml files) or generate them."""
 
-    def __init__(self, config: argparse.Namespace, args: Sequence[str]) -> None:
+    def __init__(self, config: argparse.Namespace) -> None:
         self.config = config
-        self.args = args
 
     def get_diadefs(self, project: Project, linker: Linker) -> list[ClassDiagram]:
         """Get the diagram's configuration data.
@@ -317,6 +217,7 @@ class DiadefsHandler:
         :returns: The list of diagram definitions
         :rtype: list(:class:`pylint.pyreverse.diagrams.ClassDiagram`)
         """
+
         #  read and interpret diagram definitions (Diadefs)
         diagrams = []
         generator = ClassDiadefGenerator(linker, self)

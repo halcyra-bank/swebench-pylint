@@ -1,6 +1,6 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 
 _LIST_MODIFIER_METHODS = {"append", "remove"}
-_SET_MODIFIER_METHODS = {"add", "clear", "discard", "pop", "remove"}
+_SET_MODIFIER_METHODS = {"add", "remove"}
 
 
 class ModifiedIterationChecker(checkers.BaseChecker):
@@ -74,14 +74,14 @@ class ModifiedIterationChecker(checkers.BaseChecker):
         if isinstance(node, nodes.Delete) and any(
             self._deleted_iteration_target_cond(t, iter_obj) for t in node.targets
         ):
-            match utils.safe_infer(iter_obj):
-                case nodes.List():
-                    msg_id = "modified-iterating-list"
-                case nodes.Dict():
-                    msg_id = "modified-iterating-dict"
-                case nodes.Set():
-                    msg_id = "modified-iterating-set"
-        elif not isinstance(iter_obj, (nodes.Name, nodes.Attribute)):
+            inferred = utils.safe_infer(iter_obj)
+            if isinstance(inferred, nodes.List):
+                msg_id = "modified-iterating-list"
+            elif isinstance(inferred, nodes.Dict):
+                msg_id = "modified-iterating-dict"
+            elif isinstance(inferred, nodes.Set):
+                msg_id = "modified-iterating-set"
+        elif not isinstance(iter_obj, nodes.Name):
             pass
         elif self._modified_iterating_list_cond(node, iter_obj):
             msg_id = "modified-iterating-list"
@@ -93,41 +93,38 @@ class ModifiedIterationChecker(checkers.BaseChecker):
             self.add_message(
                 msg_id,
                 node=node,
-                args=(iter_obj.repr_name(),),
+                args=(iter_obj.name,),
                 confidence=interfaces.INFERENCE,
             )
 
     @staticmethod
     def _is_node_expr_that_calls_attribute_name(node: nodes.NodeNG) -> bool:
-        match node:
-            case nodes.Expr(value=nodes.Call(func=nodes.Attribute(expr=nodes.Name()))):
-                return True
-        return False
+        return (
+            isinstance(node, nodes.Expr)
+            and isinstance(node.value, nodes.Call)
+            and isinstance(node.value.func, nodes.Attribute)
+            and isinstance(node.value.func.expr, nodes.Name)
+        )
 
     @staticmethod
     def _common_cond_list_set(
         node: nodes.Expr,
-        iter_obj: nodes.Name | nodes.Attribute,
+        iter_obj: nodes.NodeNG,
         infer_val: nodes.List | nodes.Set,
     ) -> bool:
-        iter_obj_name = (
-            iter_obj.attrname
-            if isinstance(iter_obj, nodes.Attribute)
-            else iter_obj.name
-        )
-        return (infer_val == utils.safe_infer(iter_obj)) and (  # type: ignore[no-any-return]
-            node.value.func.expr.name == iter_obj_name
+        return (infer_val == utils.safe_infer(iter_obj)) and (
+            node.value.func.expr.name == iter_obj.name
         )
 
     @staticmethod
     def _is_node_assigns_subscript_name(node: nodes.NodeNG) -> bool:
-        match node:
-            case nodes.Assign(targets=[nodes.Subscript(value=nodes.Name()), *_]):
-                return True
-        return False
+        return isinstance(node, nodes.Assign) and (
+            isinstance(node.targets[0], nodes.Subscript)
+            and (isinstance(node.targets[0].value, nodes.Name))
+        )
 
     def _modified_iterating_list_cond(
-        self, node: nodes.NodeNG, iter_obj: nodes.Name | nodes.Attribute
+        self, node: nodes.NodeNG, iter_obj: nodes.NodeNG
     ) -> bool:
         if not self._is_node_expr_that_calls_attribute_name(node):
             return False
@@ -140,7 +137,7 @@ class ModifiedIterationChecker(checkers.BaseChecker):
         )
 
     def _modified_iterating_dict_cond(
-        self, node: nodes.NodeNG, iter_obj: nodes.Name | nodes.Attribute
+        self, node: nodes.NodeNG, iter_obj: nodes.NodeNG
     ) -> bool:
         if not self._is_node_assigns_subscript_name(node):
             return False
@@ -158,14 +155,10 @@ class ModifiedIterationChecker(checkers.BaseChecker):
             return False
         if infer_val != utils.safe_infer(iter_obj):
             return False
-        if isinstance(iter_obj, nodes.Attribute):
-            iter_obj_name = iter_obj.attrname
-        else:
-            iter_obj_name = iter_obj.name
-        return node.targets[0].value.name == iter_obj_name  # type: ignore[no-any-return]
+        return node.targets[0].value.name == iter_obj.name
 
     def _modified_iterating_set_cond(
-        self, node: nodes.NodeNG, iter_obj: nodes.Name | nodes.Attribute
+        self, node: nodes.NodeNG, iter_obj: nodes.NodeNG
     ) -> bool:
         if not self._is_node_expr_that_calls_attribute_name(node):
             return False
@@ -180,12 +173,12 @@ class ModifiedIterationChecker(checkers.BaseChecker):
     def _deleted_iteration_target_cond(
         self, node: nodes.DelName, iter_obj: nodes.NodeNG
     ) -> bool:
-        if not (
-            isinstance(node, nodes.DelName)
-            and isinstance(iter_obj.parent, nodes.For)
-            and isinstance(
-                iter_obj.parent.target, (nodes.AssignName, nodes.BaseContainer)
-            )
+        if not isinstance(node, nodes.DelName):
+            return False
+        if not isinstance(iter_obj.parent, nodes.For):
+            return False
+        if not isinstance(
+            iter_obj.parent.target, (nodes.AssignName, nodes.BaseContainer)
         ):
             return False
         return any(

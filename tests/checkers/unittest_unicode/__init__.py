@@ -1,6 +1,6 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 import io
 from pathlib import Path
@@ -9,7 +9,7 @@ import pylint.interfaces
 import pylint.testutils
 
 CODEC_AND_MSG = [
-    ("utf-8", ()),
+    ("utf-8", tuple()),
     (
         "utf-16",
         (
@@ -82,5 +82,5 @@ class FakeNode:
     def __init__(self, content: bytes):
         self.content = io.BytesIO(content)
 
-    def stream(self) -> io.BytesIO:
+    def stream(self):
         return self.content

@@ -2,7 +2,7 @@
 import os
 
 
-TEST = [
+foo = [
     f"{łol}                                                                       "
     for łol in os.listdir(".")  # [non-ascii-name]
 ]

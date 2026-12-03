@@ -1,1 +1,1 @@
-print("%(one)d, %(two)d" % {"one": 1, "two": 2})
+# This is a placeholder for correct code for this message.

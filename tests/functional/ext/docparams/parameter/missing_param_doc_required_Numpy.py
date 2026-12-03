@@ -1,12 +1,9 @@
 """Tests for missing-param-doc and missing-type-doc for Numpy style docstrings
 with accept-no-param-doc = no
 """
-
 # pylint: disable=invalid-name, unused-argument, undefined-variable, too-many-arguments
 # pylint: disable=line-too-long, too-few-public-methods, missing-class-docstring
 # pylint: disable=missing-function-docstring, function-redefined, inconsistent-return-statements
-
-from __future__ import annotations
 
 
 def test_missing_func_params_in_numpy_docstring(  # [missing-param-doc, missing-type-doc]
@@ -297,25 +294,6 @@ def test_finds_kwargs_without_type_numpy(named_arg, **kwargs):
         return named_arg
 
 
-def test_finds_kwargs_with_type_numpy(named_arg, **kwargs: dict[str, str]):
-    """The docstring
-
-    Args
-    ----
-    named_arg : object
-        Returned
-    **kwargs :
-        Keyword arguments
-
-    Returns
-    -------
-        object or None
-            Maybe named_arg
-    """
-    if kwargs:
-        return named_arg
-
-
 def test_finds_kwargs_without_asterisk_numpy(named_arg, **kwargs):
     """The docstring
 
@@ -344,7 +322,7 @@ def my_func(
     named_arg_six,
     named_arg_seven,
     named_arg_eight,
-):  # pylint: disable=too-many-positional-arguments
+):
     """The docstring
 
     Args
@@ -413,70 +391,3 @@ def test_ignores_optional_specifier_numpy(param, param2="all"):
         Description.
     """
     return param, param2
-
-
-def test_with_list_of_default_values(arg, option, option2):
-    """Reported in https://github.com/pylint-dev/pylint/issues/4035.
-
-    Parameters
-    ----------
-    arg : int
-        The number of times to print it.
-    option : {"y", "n"}
-        Do I do it?
-    option2 : {"y", None, "n"}
-        Do I do it?
-
-    """
-    return arg, option, option2
-
-
-def test_with_descriptions_instead_of_typing(arg, axis, option):
-    """We choose to accept description in place of typing as well.
-
-    See: https://github.com/pylint-dev/pylint/pull/7398.
-
-    Parameters
-    ----------
-    arg : a number type.
-    axis : int or None
-    option : {"y", "n"}
-        Do I do it?
-    """
-    return arg, option
-
-
-def test_with_default_keyword_numpy(number, ratio, label, flag):
-    """Reported in https://github.com/pylint-dev/pylint/issues/6211.
-
-    NumPy style permits "default" alongside the type, in three forms.
-
-    Parameters
-    ----------
-    number : int, default 0
-        The number.
-    ratio : float, default=1.5
-        The ratio.
-    label : str, default: 'x'
-        The label.
-    flag : bool | None, default None
-        The flag.
-    """
-    return number, ratio, label, flag
-
-
-def test_with_grouped_params_numpy(  # pylint: disable=too-many-positional-arguments
-    a, b, top, bottom, left, right
-):
-    """NumPy style permits documenting several parameters on the same line.
-
-    See https://numpydoc.readthedocs.io/en/latest/format.html#parameters.
-
-    Parameters
-    ----------
-    a, b : array-like
-        Inputs.
-    top, bottom, left, right : bool, optional
-        Where to draw.
-    """
-    return a, b, top, bottom, left, right

@@ -1,6 +1,6 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 from __future__ import annotations
 
@@ -52,9 +52,7 @@ class TestInvalidEncoding(pylint.testutils.CheckerTestCase):
             ("pep_bidirectional_utf_32_bom.txt", 1),
         ],
     )
-    def test_invalid_unicode_files(
-        self, tmp_path: Path, test_file: str, line_no: int
-    ) -> None:
+    def test_invalid_unicode_files(self, tmp_path: Path, test_file: str, line_no: int):
         test_file_path = UNICODE_TESTS / test_file
         target = shutil.copy(
             test_file_path, tmp_path / test_file.replace(".txt", ".py")
@@ -62,7 +60,7 @@ class TestInvalidEncoding(pylint.testutils.CheckerTestCase):
 
         # Fake node as otherwise we get syntax errors etc...
         # So currently the UTF-16/UTF-32 tests does not work, as UTF-16 / UTF-32
-        # is not really working at all in Python, but checking it now already
+        # is not really working at all in in Python, but checking it now already
         # is future save in case that changes....
 
         module = FakeNode(Path(target).read_bytes())
@@ -128,21 +126,19 @@ class TestInvalidEncoding(pylint.testutils.CheckerTestCase):
             ),
         ],
     )
-    def test__determine_codec(self, content: bytes, codec: str, line: int) -> None:
+    def test__determine_codec(self, content: bytes, codec: str, line: int):
         """The codec determined should be exact no matter what we throw at it."""
         assert self.checker._determine_codec(io.BytesIO(content)) == (codec, line)
 
-    def test__determine_codec_raises_syntax_error_on_invalid_input(self) -> None:
+    def test__determine_codec_raises_syntax_error_on_invalid_input(self):
         """Invalid input should lead to a SyntaxError."""
         with pytest.raises(SyntaxError):
             self.checker._determine_codec(io.BytesIO(b"\x80abc"))
 
     @pytest.mark.parametrize(
         "codec, msg",
-        [pytest.param(codec, msg, id=codec) for codec, msg in CODEC_AND_MSG],
+        (pytest.param(codec, msg, id=codec) for codec, msg in CODEC_AND_MSG),
     )
-    def test___check_codec(
-        self, codec: str, msg: tuple[pylint.testutils.MessageTest]
-    ) -> None:
+    def test___check_codec(self, codec: str, msg: tuple[pylint.testutils.MessageTest]):
         with self.assertAddsMessages(*msg):
             self.checker._check_codec(codec, 1)

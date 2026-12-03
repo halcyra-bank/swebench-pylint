@@ -1,6 +1,6 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 from __future__ import annotations
 
@@ -30,15 +30,14 @@ def report_messages_stats(
 ) -> None:
     """Make messages type report."""
     by_msg_stats = stats.by_msg
+    in_order = sorted(
+        (value, msg_id)
+        for msg_id, value in by_msg_stats.items()
+        if not msg_id.startswith("I")
+    )
+    in_order.reverse()
     lines = ["message id", "occurrences"]
-    for value, msg_id in sorted(
-        (
-            (value, msg_id)
-            for msg_id, value in by_msg_stats.items()
-            if not msg_id.startswith("I")
-        ),
-        reverse=True,
-    ):
+    for value, msg_id in in_order:
         lines += [msg_id, str(value)]
     sect.append(Table(children=lines, cols=2, rheaders=1))
 
@@ -56,7 +55,7 @@ def report_messages_by_module_stats(
     by_mod: defaultdict[str, dict[str, int | float]] = collections.defaultdict(dict)
     for m_type in ("fatal", "error", "warning", "refactor", "convention"):
         total = stats.get_global_message_count(m_type)
-        for module in module_stats:
+        for module in module_stats.keys():
             mod_total = stats.get_module_message_count(module, m_type)
             percent = 0 if total == 0 else float(mod_total * 100) / total
             by_mod[module][m_type] = percent
@@ -71,7 +70,8 @@ def report_messages_by_module_stats(
                 module,
             )
         )
-    sorted_result.sort(reverse=True)
+    sorted_result.sort()
+    sorted_result.reverse()
     lines = ["module", "error", "warning", "refactor", "convention"]
     for line in sorted_result:
         # Don't report clean modules.

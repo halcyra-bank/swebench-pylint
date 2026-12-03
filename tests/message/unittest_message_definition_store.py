@@ -1,8 +1,6 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
-
-from __future__ import annotations
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 from contextlib import redirect_stdout
 from io import StringIO
@@ -15,7 +13,6 @@ from pylint.exceptions import InvalidMessageError, UnknownMessageError
 from pylint.lint.pylinter import PyLinter
 from pylint.message import MessageDefinition
 from pylint.message.message_definition_store import MessageDefinitionStore
-from pylint.typing import MessageDefinitionTuple
 
 
 @pytest.mark.parametrize(
@@ -26,8 +23,7 @@ from pylint.typing import MessageDefinitionTuple
                 "W1234": ("message one", "msg-symbol-one", "msg description"),
                 "W4321": ("message two", "msg-symbol-two", "msg description"),
             },
-            r"Inconsistent checker part in message id 'W4321' (expected 'x12xx' because we"
-            r" already had ['W1234']).",
+            r"Inconsistent checker part in message id 'W4321' (expected 'x12xx' because we already had ['W1234']).",
         ),
         (
             {
@@ -124,11 +120,7 @@ from pylint.typing import MessageDefinitionTuple
         ),
     ],
 )
-def test_register_error(
-    empty_store: MessageDefinitionStore,
-    messages: dict[str, MessageDefinitionTuple],
-    expected: str,
-) -> None:
+def test_register_error(empty_store, messages, expected):
     class Checker(BaseChecker):
         def __init__(self) -> None:
             super().__init__(PyLinter())
@@ -172,7 +164,9 @@ def test_format_help(capsys: CaptureFixture, store: MessageDefinitionStore) -> N
     assert captured.out == ""
     store.help_message(["W1234", "E1234", "C1234"])
     captured = capsys.readouterr()
-    assert captured.out == """:msg-symbol (W1234): *message*
+    assert (
+        captured.out
+        == """:msg-symbol (W1234): *message*
   msg description. This message belongs to the achecker checker.
 
 :duplicate-keyword-arg (E1234): *Duplicate keyword argument %r in %s call*
@@ -183,6 +177,7 @@ def test_format_help(capsys: CaptureFixture, store: MessageDefinitionStore) -> N
 No such message id or symbol 'C1234'.
 
 """
+    )
 
 
 def test_get_msg_display_string(store: MessageDefinitionStore) -> None:

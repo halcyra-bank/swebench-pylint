@@ -1,2 +1,2 @@
 [Imports]
-deprecated-modules=optparse
+deprecated-modules=imp

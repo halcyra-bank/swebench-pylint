@@ -1,1 +1,1 @@
-string = "\z"  # [syntax-error]
+string = "\z"  # [anomalous-backslash-in-string]

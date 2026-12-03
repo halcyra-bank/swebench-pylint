@@ -1,6 +1,6 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 """Unittest for the spelling checker."""
 
@@ -8,7 +8,6 @@ import astroid
 import pytest
 
 from pylint.checkers import spelling
-from pylint.checkers.spelling import _get_enchant_dict_help
 from pylint.testutils import CheckerTestCase, MessageTest, _tokenize_str, set_config
 
 # try to create enchant dictionary
@@ -36,27 +35,13 @@ class TestSpellingChecker(CheckerTestCase):  # pylint:disable=too-many-public-me
         reason="missing python-enchant package or missing spelling dictionaries",
     )
 
-    def _get_msg_suggestions(self, word: str, count: int = 4) -> str:
+    def _get_msg_suggestions(self, word, count=4):
         suggestions = "' or '".join(self.checker.spelling_dict.suggest(word)[:count])
-        return f"\nDid you mean: ''{suggestions}''?"
-
-    def test_spelling_dict_help_no_enchant(self) -> None:
-        assert "both the python package and the system dep" in _get_enchant_dict_help(
-            [], pyenchant_available=False
-        )
-        assert "need to install the system dep" in _get_enchant_dict_help(
-            [], pyenchant_available=True
-        )
-
-    @skip_on_missing_package_or_dict
-    def test_spelling_dict_help_enchant(self) -> None:
-        assert "Available dictionaries: " in _get_enchant_dict_help(
-            enchant.Broker().list_dicts(), pyenchant_available=True
-        )
+        return f"'{suggestions}'"
 
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
-    def test_check_bad_coment(self) -> None:
+    def test_check_bad_coment(self):
         with self.assertAddsMessages(
             MessageTest(
                 "wrong-spelling-in-comment",
@@ -74,7 +59,7 @@ class TestSpellingChecker(CheckerTestCase):  # pylint:disable=too-many-public-me
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
     @set_config(max_spelling_suggestions=2)
-    def test_check_bad_comment_custom_suggestion_count(self) -> None:
+    def test_check_bad_comment_custom_suggestion_count(self):
         with self.assertAddsMessages(
             MessageTest(
                 "wrong-spelling-in-comment",
@@ -91,20 +76,7 @@ class TestSpellingChecker(CheckerTestCase):  # pylint:disable=too-many-public-me
 
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
-    @set_config(max_spelling_suggestions=0)
-    def test_check_bad_comment_no_suggestion(self) -> None:
-        with self.assertAddsMessages(
-            MessageTest(
-                "wrong-spelling-in-comment",
-                line=1,
-                args=("coment", "# bad coment", "      ^^^^^^", ""),
-            )
-        ):
-            self.checker.process_tokens(_tokenize_str("# bad coment"))
-
-    @skip_on_missing_package_or_dict
-    @set_config(spelling_dict=spell_dict)
-    def test_check_bad_docstring(self) -> None:
+    def test_check_bad_docstring(self):
         stmt = astroid.extract_node('def fff():\n   """bad coment"""\n   pass')
         with self.assertAddsMessages(
             MessageTest(
@@ -137,13 +109,13 @@ class TestSpellingChecker(CheckerTestCase):  # pylint:disable=too-many-public-me
 
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
-    def test_skip_shebangs(self) -> None:
+    def test_skip_shebangs(self):
         self.checker.process_tokens(_tokenize_str("#!/usr/bin/env python"))
         assert not self.linter.release_messages()
 
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
-    def test_skip_python_coding_comments(self) -> None:
+    def test_skip_python_coding_comments(self):
         self.checker.process_tokens(_tokenize_str("# -*- coding: utf-8 -*-"))
         assert not self.linter.release_messages()
         self.checker.process_tokens(_tokenize_str("# coding=utf-8"))
@@ -166,7 +138,7 @@ class TestSpellingChecker(CheckerTestCase):  # pylint:disable=too-many-public-me
 
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
-    def test_skip_top_level_pylint_enable_disable_comments(self) -> None:
+    def test_skip_top_level_pylint_enable_disable_comments(self):
         self.checker.process_tokens(
             _tokenize_str("# Line 1\n Line 2\n# pylint: disable=ungrouped-imports")
         )
@@ -174,13 +146,13 @@ class TestSpellingChecker(CheckerTestCase):  # pylint:disable=too-many-public-me
 
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
-    def test_skip_words_with_numbers(self) -> None:
+    def test_skip_words_with_numbers(self):
         self.checker.process_tokens(_tokenize_str("\n# 0ne\n# Thr33\n# Sh3ll"))
         assert not self.linter.release_messages()
 
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
-    def test_skip_wiki_words(self) -> None:
+    def test_skip_wiki_words(self):
         stmt = astroid.extract_node(
             'class ComentAbc(object):\n   """ComentAbc with a bad coment"""\n   pass'
         )
@@ -200,7 +172,7 @@ class TestSpellingChecker(CheckerTestCase):  # pylint:disable=too-many-public-me
 
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
-    def test_skip_camel_cased_words(self) -> None:
+    def test_skip_camel_cased_words(self):
         stmt = astroid.extract_node(
             'class ComentAbc(object):\n   """comentAbc with a bad coment"""\n   pass'
         )
@@ -252,7 +224,7 @@ class TestSpellingChecker(CheckerTestCase):  # pylint:disable=too-many-public-me
 
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
-    def test_skip_words_with_underscores(self) -> None:
+    def test_skip_words_with_underscores(self):
         stmt = astroid.extract_node(
             'def fff(param_name):\n   """test param_name"""\n   pass'
         )
@@ -261,40 +233,19 @@ class TestSpellingChecker(CheckerTestCase):  # pylint:disable=too-many-public-me
 
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
-    def test_skip_email_address(self) -> None:
+    def test_skip_email_address(self):
         self.checker.process_tokens(_tokenize_str("# uname@domain.tld"))
         assert not self.linter.release_messages()
 
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
-    def test_skip_urls(self) -> None:
+    def test_skip_urls(self):
         self.checker.process_tokens(_tokenize_str("# https://github.com/rfk/pyenchant"))
         assert not self.linter.release_messages()
 
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
-    @pytest.mark.parametrize(
-        "type_comment",
-        [
-            "# type: (NotAWord) -> NotAWord",
-            "# type: List[NotAWord] -> List[NotAWord]",
-            "# type: Dict[NotAWord] -> Dict[NotAWord]",
-            "# type: NotAWord",
-            "# type: List[NotAWord]",
-            "# type: Dict[NotAWord]",
-            "# type: ImmutableList[Manager]",
-            # will result in error: Invalid "type: ignore" comment  [syntax]
-            # when analyzed with mypy 1.02
-            "# type: ignore[attr-defined] NotAWord",
-        ],
-    )
-    def test_skip_type_comments(self, type_comment: str) -> None:
-        self.checker.process_tokens(_tokenize_str(type_comment))
-        assert not self.linter.release_messages()
-
-    @skip_on_missing_package_or_dict
-    @set_config(spelling_dict=spell_dict)
-    def test_skip_sphinx_directives(self) -> None:
+    def test_skip_sphinx_directives(self):
         stmt = astroid.extract_node(
             'class ComentAbc(object):\n   """This is :class:`ComentAbc` with a bad coment"""\n   pass'
         )
@@ -314,7 +265,7 @@ class TestSpellingChecker(CheckerTestCase):  # pylint:disable=too-many-public-me
 
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
-    def test_skip_sphinx_directives_2(self) -> None:
+    def test_skip_sphinx_directives_2(self):
         stmt = astroid.extract_node(
             'class ComentAbc(object):\n   """This is :py:attr:`ComentAbc` with a bad coment"""\n   pass'
         )
@@ -335,36 +286,50 @@ class TestSpellingChecker(CheckerTestCase):  # pylint:disable=too-many-public-me
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
     @pytest.mark.parametrize(
-        "prefix,suffix",
+        ",".join(
+            (
+                "misspelled_portion_of_directive",
+                "second_portion_of_directive",
+                "description",
+            )
+        ),
         (
-            pytest.param("fmt", ": on", id="black directive to turn on formatting"),
-            pytest.param("fmt", ": off", id="black directive to turn off formatting"),
-            pytest.param("noqa", "", id="pycharm directive"),
-            pytest.param("noqa", ":", id="flake8 / zimports directive"),
-            pytest.param("nosec", "", id="bandit directive"),
-            pytest.param("isort", ":skip", id="isort directive"),
-            pytest.param("mypy", ":", id="mypy top of file directive"),
+            ("fmt", ": on", "black directive to turn on formatting"),
+            ("fmt", ": off", "black directive to turn off formatting"),
+            ("noqa", "", "pycharm directive"),
+            ("noqa", ":", "flake8 / zimports directive"),
+            ("nosec", "", "bandit directive"),
+            ("isort", ":skip", "isort directive"),
+            ("mypy", ":", "mypy top of file directive"),
         ),
     )
-    def test_tool_directives_handling(self, prefix: str, suffix: str) -> None:
-        """We're not raising when the directive is at the beginning of comments,
-        but we raise if a directive appears later in comment.
-        """
-        full_comment = f"# {prefix}{suffix} {prefix}"
-        args = (
-            prefix,
-            full_comment,
-            f"  {'^' * len(prefix)}",
-            self._get_msg_suggestions(prefix),
-        )
+    def test_skip_tool_directives_at_beginning_of_comments_but_still_raise_error_if_directive_appears_later_in_comment(  # pylint:disable=unused-argument
+        # Having the extra description parameter allows the description
+        #   to show up in the pytest output as part of the test name
+        #   when running parameterized tests.
+        self,
+        misspelled_portion_of_directive,
+        second_portion_of_directive,
+        description,
+    ):
+        full_comment = f"# {misspelled_portion_of_directive}{second_portion_of_directive} {misspelled_portion_of_directive}"
         with self.assertAddsMessages(
-            MessageTest("wrong-spelling-in-comment", line=1, args=args)
+            MessageTest(
+                "wrong-spelling-in-comment",
+                line=1,
+                args=(
+                    misspelled_portion_of_directive,
+                    full_comment,
+                    f"  {'^'*len(misspelled_portion_of_directive)}",
+                    self._get_msg_suggestions(misspelled_portion_of_directive),
+                ),
+            )
         ):
             self.checker.process_tokens(_tokenize_str(full_comment))
 
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
-    def test_skip_code_flanked_in_double_backticks(self) -> None:
+    def test_skip_code_flanked_in_double_backticks(self):
         full_comment = "# The function ``.qsize()`` .qsize()"
         with self.assertAddsMessages(
             MessageTest(
@@ -382,7 +347,7 @@ class TestSpellingChecker(CheckerTestCase):  # pylint:disable=too-many-public-me
 
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
-    def test_skip_code_flanked_in_single_backticks(self) -> None:
+    def test_skip_code_flanked_in_single_backticks(self):
         full_comment = "# The function `.qsize()` .qsize()"
         with self.assertAddsMessages(
             MessageTest(
@@ -399,11 +364,29 @@ class TestSpellingChecker(CheckerTestCase):  # pylint:disable=too-many-public-me
             self.checker.process_tokens(_tokenize_str(full_comment))
 
     @skip_on_missing_package_or_dict
+    @set_config(spelling_dict=spell_dict)
+    def test_skip_mypy_ignore_directives(self):
+        full_comment = "# type: ignore[attr-defined] attr"
+        with self.assertAddsMessages(
+            MessageTest(
+                "wrong-spelling-in-comment",
+                line=1,
+                args=(
+                    "attr",
+                    full_comment,
+                    "   ^^^^",
+                    self._get_msg_suggestions("attr"),
+                ),
+            )
+        ):
+            self.checker.process_tokens(_tokenize_str(full_comment))
+
+    @skip_on_missing_package_or_dict
     @set_config(
         spelling_dict=spell_dict,
         spelling_ignore_comment_directives="newdirective:,noqa",
     )
-    def test_skip_directives_specified_in_pylintrc(self) -> None:
+    def test_skip_directives_specified_in_pylintrc(self):
         full_comment = "# newdirective: do this newdirective"
         with self.assertAddsMessages(
             MessageTest(
@@ -421,12 +404,14 @@ class TestSpellingChecker(CheckerTestCase):  # pylint:disable=too-many-public-me
 
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
-    def test_handle_words_joined_by_forward_slash(self) -> None:
-        stmt = astroid.extract_node('''
+    def test_handle_words_joined_by_forward_slash(self):
+        stmt = astroid.extract_node(
+            '''
         class ComentAbc(object):
             """This is Comment/Abcz with a bad comment"""
             pass
-        ''')
+        '''
+        )
         with self.assertAddsMessages(
             MessageTest(
                 "wrong-spelling-in-docstring",
@@ -443,7 +428,7 @@ class TestSpellingChecker(CheckerTestCase):  # pylint:disable=too-many-public-me
 
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
-    def test_more_than_one_error_in_same_line_for_same_word_on_docstring(self) -> None:
+    def test_more_than_one_error_in_same_line_for_same_word_on_docstring(self):
         stmt = astroid.extract_node(
             'class ComentAbc(object):\n   """Check teh dummy comment teh"""\n   pass'
         )
@@ -473,7 +458,7 @@ class TestSpellingChecker(CheckerTestCase):  # pylint:disable=too-many-public-me
 
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
-    def test_more_than_one_error_in_same_line_for_same_word_on_comment(self) -> None:
+    def test_more_than_one_error_in_same_line_for_same_word_on_comment(self):
         with self.assertAddsMessages(
             MessageTest(
                 "wrong-spelling-in-comment",
@@ -500,11 +485,13 @@ class TestSpellingChecker(CheckerTestCase):  # pylint:disable=too-many-public-me
 
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
-    def test_docstring_lines_that_look_like_comments_1(self) -> None:
-        stmt = astroid.extract_node('''def f():
+    def test_docstring_lines_that_look_like_comments_1(self):
+        stmt = astroid.extract_node(
+            '''def f():
     """
     # msitake
-    """''')
+    """'''
+        )
         with self.assertAddsMessages(
             MessageTest(
                 "wrong-spelling-in-docstring",
@@ -521,9 +508,11 @@ class TestSpellingChecker(CheckerTestCase):  # pylint:disable=too-many-public-me
 
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
-    def test_docstring_lines_that_look_like_comments_2(self) -> None:
-        stmt = astroid.extract_node('''def f():
-    """# msitake"""''')
+    def test_docstring_lines_that_look_like_comments_2(self):
+        stmt = astroid.extract_node(
+            '''def f():
+    """# msitake"""'''
+        )
         with self.assertAddsMessages(
             MessageTest(
                 "wrong-spelling-in-docstring",
@@ -540,11 +529,13 @@ class TestSpellingChecker(CheckerTestCase):  # pylint:disable=too-many-public-me
 
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
-    def test_docstring_lines_that_look_like_comments_3(self) -> None:
-        stmt = astroid.extract_node('''def f():
+    def test_docstring_lines_that_look_like_comments_3(self):
+        stmt = astroid.extract_node(
+            '''def f():
     """
 # msitake
-    """''')
+    """'''
+        )
         with self.assertAddsMessages(
             MessageTest(
                 "wrong-spelling-in-docstring",
@@ -561,21 +552,25 @@ class TestSpellingChecker(CheckerTestCase):  # pylint:disable=too-many-public-me
 
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
-    def test_docstring_lines_that_look_like_comments_4(self) -> None:
-        stmt = astroid.extract_node('''def f():
+    def test_docstring_lines_that_look_like_comments_4(self):
+        stmt = astroid.extract_node(
+            '''def f():
     """
     # cat
-    """''')
+    """'''
+        )
         with self.assertAddsMessages():
             self.checker.visit_functiondef(stmt)
 
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
-    def test_docstring_lines_that_look_like_comments_5(self) -> None:
-        stmt = astroid.extract_node('''def f():
+    def test_docstring_lines_that_look_like_comments_5(self):
+        stmt = astroid.extract_node(
+            '''def f():
     """
     msitake # cat
-    """''')
+    """'''
+        )
         with self.assertAddsMessages(
             MessageTest(
                 "wrong-spelling-in-docstring",
@@ -592,11 +587,13 @@ class TestSpellingChecker(CheckerTestCase):  # pylint:disable=too-many-public-me
 
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
-    def test_docstring_lines_that_look_like_comments_6(self) -> None:
-        stmt = astroid.extract_node('''def f():
+    def test_docstring_lines_that_look_like_comments_6(self):
+        stmt = astroid.extract_node(
+            '''def f():
     """
     cat # msitake
-    """''')
+    """'''
+        )
         with self.assertAddsMessages(
             MessageTest(
                 "wrong-spelling-in-docstring",

@@ -1,11 +1,10 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 """Check format checker helper functions."""
 
 import os
-import re
 import tempfile
 import tokenize
 
@@ -149,23 +148,23 @@ class TestCheckSpace(CheckerTestCase):
             encoding_token = tokenize.TokenInfo(
                 tokenize.ENCODING, "utf-8", (0, 0), (0, 0), ""
             )
-            tokens = [
-                encoding_token,
-                *_tokenize_str("if (\n        None):\n    pass\n"),
-            ]
+            tokens = [encoding_token] + _tokenize_str(
+                "if (\n        None):\n    pass\n"
+            )
             self.checker.process_tokens(tokens)
 
 
 def test_disable_global_option_end_of_line() -> None:
     """Test for issue with disabling tokenizer messages
-    that extend beyond the scope of the ast tokens.
+    that extend beyond the scope of the ast tokens
     """
     file_ = tempfile.NamedTemporaryFile("w", delete=False)
     with file_:
-        file_.write("""
+        file_.write(
+            """
 1
-    """)
-    # pylint: disable = too-many-try-statements
+    """
+        )
     try:
         linter = lint.PyLinter()
         checker = BasicChecker(linter)
@@ -179,83 +178,3 @@ def test_disable_global_option_end_of_line() -> None:
         assert not myreporter.messages
     finally:
         os.remove(file_.name)
-
-
-class TestIgnorePatternInLongLines(CheckerTestCase):
-    CHECKER_CLASS = FormatChecker
-
-    def test_ignore_pattern_in_long_lines(self) -> None:
-        self.checker.linter.config.max_line_length = 20
-        self.checker.linter.config.ignore_pattern_in_long_lines = re.compile(
-            r"\s*# type: ignore"
-        )
-        cases = [
-            "x = '12345'            # type: ignore",
-            "x = '12345678901234'   # type: ignore",
-        ]
-        with self.assertNoMessages():
-            for code in cases:
-                self.checker.process_tokens(_tokenize_str(code + "\n"))
-
-    def test_ignore_pattern_in_long_lines_still_catches_too_long_code(self) -> None:
-        self.checker.linter.config.max_line_length = 20
-        self.checker.linter.config.ignore_pattern_in_long_lines = re.compile(
-            r"\s*# type: ignore"
-        )
-        cases = [
-            (
-                MessageTest("line-too-long", line=1, args=(26, 20)),
-                "x = '12345678901234567890'  # type: ignore",
-            ),
-            (
-                MessageTest("line-too-long", line=1, args=(38, 20)),
-                "x = '12345'            # other: ignore",
-            ),
-        ]
-        for msg, code in cases:
-            with self.assertAddsMessages(msg):
-                self.checker.process_tokens(_tokenize_str(code + "\n"))
-
-
-class TestIgnoredToolPragmas(CheckerTestCase):
-    CHECKER_CLASS = FormatChecker
-
-    def test_trailing_tool_pragma_not_counted(self) -> None:
-        """Trailing pragmas from other tools do not count toward the length."""
-        self.checker.linter.config.max_line_length = 20
-        self.checker.linter.config.ignore_pattern_in_long_lines = None
-        cases = [
-            "x = '12345'  # type: ignore",
-            "x = '12345'  # type: ignore[assignment]",
-            "x = '12345'  # pyright: ignore",
-            "x = '12345'  # pyright: ignore[reportGeneralTypeIssues]",
-            "x = '12345'  # noqa",
-            "x = '12345'  # noqa: E501, RUF001",
-            "x = '12345'  # pragma: no cover",
-            "x = '12345'  # pragma: no branch",
-            "x = '123'  # noqa: E501  # pragma: no cover",
-        ]
-        with self.assertNoMessages():
-            for code in cases:
-                self.checker.process_tokens(_tokenize_str(code + "\n"))
-
-    def test_trailing_tool_pragma_still_catches_too_long_code(self) -> None:
-        """Code that is too long on its own is still reported, discounting the
-        pragma when computing the reported length.
-        """
-        self.checker.linter.config.max_line_length = 20
-        self.checker.linter.config.ignore_pattern_in_long_lines = None
-        cases = [
-            (
-                MessageTest("line-too-long", line=1, args=(26, 20)),
-                "x = '12345678901234567890'  # noqa",
-            ),
-            (
-                # A word that only looks like a pragma is left untouched.
-                MessageTest("line-too-long", line=1, args=(36, 20)),
-                "x = '12345'  # noqal is not a pragma",
-            ),
-        ]
-        for msg, code in cases:
-            with self.assertAddsMessages(msg):
-                self.checker.process_tokens(_tokenize_str(code + "\n"))

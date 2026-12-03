@@ -1,3 +1,1 @@
-import logging
-
-logging.warning("I'm coming, world !")
+# This is a placeholder for correct code for this message.

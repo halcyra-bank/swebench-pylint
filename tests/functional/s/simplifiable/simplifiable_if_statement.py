@@ -29,7 +29,6 @@ def test_simplifiable_3(arg, arg2):
 
 
 def test_simplifiable_4(arg):
-    var = False
     if arg:
         var = True
     else:
@@ -90,7 +89,6 @@ def test_not_simplifiable_4(arg):
 
 def test_not_simplifiable_5(arg):
     # Different actions in each branch
-    var = 43
     if arg == "any":
         return True
     else:
@@ -146,15 +144,3 @@ def test_not_simplifiable_10():
     else:
         filter_kwargs['b'] = True
     return filter_kwargs
-
-
-FLYING_THINGS = ["bird", "plane", "superman", "this example"]
-
-
-def is_flying_animal(an_object):
-    is_flying = False
-    if isinstance(an_object, str) and an_object in FLYING_THINGS:  # [simplifiable-if-statement]
-        is_flying = True
-    else:
-        is_flying = False
-    return is_flying

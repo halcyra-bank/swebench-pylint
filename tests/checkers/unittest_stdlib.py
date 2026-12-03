@@ -1,6 +1,6 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 from __future__ import annotations
 
@@ -10,22 +10,20 @@ from typing import Any
 
 import astroid
 from astroid import nodes
-from astroid.context import InferenceContext
 from astroid.manager import AstroidManager
+from astroid.nodes.node_classes import AssignAttr, Name
 
 from pylint.checkers import stdlib
 from pylint.testutils import CheckerTestCase
-
-_NodeNGT = type[nodes.NodeNG]
 
 
 @contextlib.contextmanager
 def _add_transform(
     manager: AstroidManager,
-    node: _NodeNGT,
-    transform: Callable[[_NodeNGT], _NodeNGT],
+    node: type,
+    transform: Callable,
     predicate: Any | None = None,
-) -> Iterator[None]:
+) -> Iterator:
     manager.register_transform(node, transform, predicate)
     try:
         yield
@@ -45,24 +43,18 @@ class TestStdlibChecker(CheckerTestCase):
         """
 
         def infer_func(
-            inner_node: nodes.Name,
-            context: InferenceContext | None = None,  # pylint: disable=unused-argument
-        ) -> Iterator[nodes.AssignAttr]:
-            new_node = nodes.AssignAttr(
-                attrname="alpha",
-                parent=inner_node,
-                lineno=0,
-                col_offset=0,
-                end_lineno=0,
-                end_col_offset=0,
-            )
+            node: Name, context: Any | None = None  # pylint: disable=unused-argument
+        ) -> Iterator[Iterator | Iterator[AssignAttr]]:
+            new_node = nodes.AssignAttr(attrname="alpha", parent=node)
             yield new_node
 
         manager = astroid.MANAGER
         transform = astroid.inference_tip(infer_func)
         with _add_transform(manager, nodes.Name, transform):
-            node = astroid.extract_node("""
+            node = astroid.extract_node(
+                """
             call_something()
-            """)
+            """
+            )
             with self.assertNoMessages():
                 self.checker.visit_call(node)

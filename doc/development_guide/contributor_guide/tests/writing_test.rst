@@ -21,7 +21,7 @@ Unittest tests
 
 Most other tests reside in the '/pylint/test' directory. These unittests can be used to test
 almost all functionality within Pylint. A good step before writing any new unittests is to look
-at some tests that test a similar functionality. This can often help write new tests.
+at some tests that test a similar funcitionality. This can often help write new tests.
 
 If your new test requires any additional files you can put those in the
 ``/pylint/test/regrtest_data`` directory. This is the directory we use to store any data needed for
@@ -34,13 +34,13 @@ the unittests.
 Functional tests
 ----------------
 
-These are located under ``/pylint/test/functional`` and they are formed of multiple
+These are residing under ``/pylint/test/functional`` and they are formed of multiple
 components. First, each Python file is considered to be a test case and it
-should be accompanied by a ``.txt`` file, having the same name. The ``.txt`` file contains the ``pylint`` messages
+should be accompanied by a .txt file, having the same name, with the messages
 that are supposed to be emitted by the given test file.
 
-In your ``.py`` test file, each line for which Pylint is supposed to emit a message
-has to be annotated with a comment following this pattern ``# [message_symbol]``, as in::
+In the Python file, each line for which Pylint is supposed to emit a message
+has to be annotated with a comment in the form ``# [message_symbol]``, as in::
 
     a, b, c = 1 # [unbalanced-tuple-unpacking]
 
@@ -48,15 +48,14 @@ If multiple messages are expected on the same line, then this syntax can be used
 
     a, b, c = 1.test # [unbalanced-tuple-unpacking, no-member]
 
-You can also use  ``# +n: [`` where ``n`` is an integer to deal with special cases, e.g., where the above regular syntax makes the line too long::
+You can also use ``# +n: [`` with n an integer if the above syntax would make the line too long or other reasons::
 
-    A = 5
-    # +1: [singleton-comparison]
-    B = A == None  # The test will look for the `singleton-comparison` message in this line
+    # +1: [empty-comment]
+    #
 
-If you need special control over Pylint's configuration, you can also create a ``.rc`` file, which
-can set sections of Pylint's configuration.
-The ``.rc`` file can also contain a section ``[testoptions]`` to pass options for the functional
+If you need special control over Pylint's configuration, you can also create a .rc file, which
+can have sections of Pylint's configuration.
+The .rc file can also contain a section ``[testoptions]`` to pass options for the functional
 test runner. The following options are currently supported:
 
 - "min_pyver": Minimal python version required to run the test
@@ -65,32 +64,6 @@ test runner. The following options are currently supported:
 - "requires": Packages required to be installed locally to run the test
 - "except_implementations": List of python implementations on which the test should not run
 - "exclude_platforms": List of operating systems on which the test should not run
-
-**Different output for different Python versions**
-
-Sometimes the linting result can change between Python releases. In these cases errors can be marked as conditional.
-Supported operators are ``<``, ``<=``, ``>`` and ``>=``.
-
-.. code-block:: python
-
-    def some_func() -> X:  # <3.14:[undefined-variable]
-      ...
-
-    # It can also be combined with offsets
-    # +1:<3.14:[undefined-variable]
-    def some_other_func() -> X:
-      ...
-
-    class X: ...
-
-Since the output messages are different, it is necessary to add two separate files for it.
-First ``<test-file-name>.314.txt``, this will include the output messages for ``>=3.14``, i.e. should be empty here.
-Second ``<test-file-name>.txt``, this will be the default for all other Python versions.
-
-.. note::
-
-    This does only work if the code itself is parsable in all tested Python versions.
-    For new syntax, use ``min_pyver`` / ``max_pyver`` instead.
 
 **Functional test file locations**
 
@@ -119,7 +92,7 @@ current environment in order to have faster feedback. Run from Pylint root direc
 
 You can use all the options you would use for pytest_, for example ``-k "test_functional[len_checks]"``.
 Furthermore, if required the .txt file with expected messages can be regenerated based
-on the current output by appending ``--update-functional-output`` to the command line::
+on the the current output by appending ``--update-functional-output`` to the command line::
 
     python tests/test_functional.py --update-functional-output -k "test_functional[len_checks]"
 
@@ -163,4 +136,4 @@ module name should be ``{abspath}`` and the file name ``{relpath}``.
 .. _tox: https://tox.wiki/en/latest/
 .. _pytest: https://docs.pytest.org/en/latest/
 .. _pytest-cov: https://pypi.org/project/pytest-cov/
-.. _astroid: https://github.com/pylint-dev/astroid
+.. _astroid: https://github.com/pycqa/astroid

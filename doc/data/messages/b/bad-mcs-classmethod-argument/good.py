@@ -1,4 +1,1 @@
-class Meta(type):
-    @classmethod
-    def foo(mcs):
-        pass
+# This is a placeholder for correct code for this message.

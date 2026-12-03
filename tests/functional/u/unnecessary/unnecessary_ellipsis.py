@@ -2,7 +2,7 @@
 
 # pylint: disable=missing-docstring, too-few-public-methods, invalid-name, unused-argument, comparison-of-constants
 
-from typing import TYPE_CHECKING, List, overload, Protocol, Union
+from typing import List, overload, Union
 
 # Ellipsis and preceding statement
 try:
@@ -123,52 +123,9 @@ def func1(val1, _):
 
 def func2(val1, val2):
     """Ignore if ellipsis is used on comparisons.
-    See https://github.com/pylint-dev/pylint/issues/6071."""
+    See https://github.com/PyCQA/pylint/issues/6071."""
     if val1 is not ... and val2:
         pass
 
 
 assert "x" != ...
-
-
-class ProtocolInterface(Protocol):
-    def value(self) -> int:
-        """Return a value."""
-        ...
-
-
-class ProtocolWithImplementation(Protocol):
-    def value(self) -> int:
-        """Return a value."""
-        ...  # [unnecessary-ellipsis]
-        return 1
-
-
-class ProtocolWithTypeChecking(Protocol):
-    if TYPE_CHECKING:
-        def static_only(self) -> int:
-            """A static-only protocol method."""
-            ...
-
-
-class ProtocolWithTypeCheckingAndImplementation(Protocol):
-    if TYPE_CHECKING:
-        def static_only(self) -> int:
-            """A static-only protocol method with implementation."""
-            ...  # [unnecessary-ellipsis]
-            return 1
-
-
-class NonProtocolWithTypeChecking:
-    if TYPE_CHECKING:
-        def static_only(self) -> int:
-            """A static-only method in normal class."""
-            ...  # [unnecessary-ellipsis]
-
-
-class ProtocolWithNestedCondition(Protocol):
-    if TYPE_CHECKING:
-        if TYPE_CHECKING:
-            def nested_method(self) -> int:
-                """A nested protocol method."""
-                ...

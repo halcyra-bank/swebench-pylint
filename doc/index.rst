@@ -30,12 +30,11 @@
 
 .. toctree::
    :caption: Additional tools
-   :maxdepth: 3
    :titlesonly:
    :hidden:
 
-   additional_tools/pyreverse/index
-   additional_tools/symilar/index
+   pyreverse
+   symilar
 
 .. toctree::
    :caption: Changelog

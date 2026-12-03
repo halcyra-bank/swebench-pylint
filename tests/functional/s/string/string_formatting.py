@@ -1,32 +1,32 @@
 """Test for Python 3 string formatting error"""
 
 # pylint: disable=too-few-public-methods, import-error, unused-argument, line-too-long,
-# pylint: disable=consider-using-f-string
+# pylint: disable=useless-object-inheritance, consider-using-f-string
 import os
 import sys
 import logging
 from missing import Missing
 
 
-class Custom:
+class Custom(object):
     """ Has a __getattr__ """
     def __getattr__(self, _):
         return self
 
 
-class Test:
+class Test(object):
     """ test format attribute access """
     custom = Custom()
     ids = [1, 2, 3, [4, 5, 6]]
 
 
-class Getitem:
+class Getitem(object):
     """ test custom getitem for lookup access """
     def __getitem__(self, index):
         return 42
 
 
-class ReturnYes:
+class ReturnYes(object):
     """ can't be properly inferred """
     missing = Missing()
 
@@ -181,7 +181,7 @@ def issue373():
     """
     Ignore any object coming from an argument.
     """
-    class SomeClass:
+    class SomeClass(object):
         """ empty docstring. """
         def __init__(self, opts=None):
             self.opts = opts

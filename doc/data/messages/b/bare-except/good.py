@@ -1,4 +1,4 @@
 try:
-    import platform_specific_module
-except ImportError:
-    platform_specific_module = None
+    1 / 0
+except ZeroDivisionError:
+    pass

@@ -1,8 +1,8 @@
 """Test for statements without effects."""
-# pylint: disable=too-few-public-methods
+# pylint: disable=too-few-public-methods, useless-object-inheritance
 
 
-class ClassLevelAttributeTest:
+class ClassLevelAttributeTest(object):
     """ test attribute docstrings. """
 
     some_variable: int = 42

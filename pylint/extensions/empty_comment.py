@@ -1,6 +1,6 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 def is_line_commented(line: bytes) -> bool:
     """Checks if a `# symbol that is not part of a string was found in line."""
+
     comment_idx = line.find(b"#")
     if comment_idx == -1:
         return False
@@ -26,6 +27,7 @@ def is_line_commented(line: bytes) -> bool:
 
 def comment_part_of_string(line: bytes, comment_idx: int) -> bool:
     """Checks if the symbol at comment_idx is part of a string."""
+
     if (
         line[:comment_idx].count(b"'") % 2 == 1
         and line[comment_idx:].count(b"'") % 2 == 1
@@ -38,7 +40,8 @@ def comment_part_of_string(line: bytes, comment_idx: int) -> bool:
 
 
 class CommentChecker(BaseRawFileChecker):
-    name = "empty-comment"
+
+    name = "refactoring"
     msgs = {
         "R2044": (
             "Line with empty comment",
@@ -52,7 +55,7 @@ class CommentChecker(BaseRawFileChecker):
 
     def process_module(self, node: nodes.Module) -> None:
         with node.stream() as stream:
-            for line_num, line in enumerate(stream):
+            for (line_num, line) in enumerate(stream):
                 line = line.rstrip()
                 if line.endswith(b"#"):
                     if not is_line_commented(line[:-1]):

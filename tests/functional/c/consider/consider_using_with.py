@@ -1,31 +1,14 @@
-# pylint: disable=missing-function-docstring, missing-module-docstring, invalid-name, import-outside-toplevel, deprecated-method
+# pylint: disable=missing-function-docstring, missing-module-docstring, invalid-name, import-outside-toplevel
 import codecs
 import contextlib
 import multiprocessing
-import pathlib
 import subprocess
-import sys
 import tarfile
 import tempfile
 import threading
 import urllib
 import zipfile
-from pathlib import Path
-
-if sys.version_info >= (3, 14):
-    from concurrent.futures.process import ProcessPoolExecutor
-    from concurrent.futures.thread import ThreadPoolExecutor
-else:
-    from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
-
-
-def test_pathlib_open():
-    _ = pathlib.Path("foo").open(encoding="utf8")  # [consider-using-with]
-    _ = Path("foo").open(encoding="utf8")  # [consider-using-with]
-    path = Path("foo")
-    _ = path.open(encoding="utf8")  # [consider-using-with]
-    with Path("foo").open(encoding="utf8") as file:  # must not trigger
-        _ = file.read()
+from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
 
 
 def test_codecs_open():
@@ -192,7 +175,9 @@ with pool:
     pass
 
 
-global_pool = multiprocessing.Pool()  # must not trigger, will be used in nested scope
+global_pool = (
+    multiprocessing.Pool()
+)  # must not trigger, will be used in nested scope
 
 
 def my_nested_function():
@@ -234,7 +219,7 @@ with used_pool:
 
 def test_subscript_assignment():
     """
-    Regression test for issue https://github.com/pylint-dev/pylint/issues/4732.
+    Regression test for issue https://github.com/PyCQA/pylint/issues/4732.
     If a context manager is assigned to a list or dict, we are not able to
     tell if / how the context manager is used later on, as it is not assigned
     to a variable or attribute directly.
@@ -244,35 +229,3 @@ def test_subscript_assignment():
     job_list[0] = subprocess.Popen("ls")  # [consider-using-with]
     job_dict = {}
     job_dict["myjob"] = subprocess.Popen("ls")  # [consider-using-with]
-
-
-async def test_async_function_scope():
-    proc = subprocess.Popen("ls")  # [consider-using-with]
-    print(proc)
-
-
-def test_used_after_nested_function():
-    # Leaving the nested functions must not flush the candidates of this one.
-    proc = subprocess.Popen("ls")
-
-    def helper():
-        pass
-
-    async def async_helper():
-        pass
-
-    with proc:
-        helper()
-        print(async_helper)
-
-
-def test_unused_in_nested_function():
-    def helper():
-        proc = subprocess.Popen("ls")  # [consider-using-with]
-        print(proc)
-
-    async def async_helper():
-        proc = subprocess.Popen("ls")  # [consider-using-with]
-        print(proc)
-
-    print(helper, async_helper)

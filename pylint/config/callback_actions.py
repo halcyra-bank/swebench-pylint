@@ -1,8 +1,8 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
-# pylint: disable=too-many-arguments, duplicate-code
+# pylint: disable=too-many-arguments, redefined-builtin, duplicate-code
 
 """Callback actions for various options."""
 
@@ -11,6 +11,7 @@ from __future__ import annotations
 import abc
 import argparse
 import sys
+import warnings
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -25,9 +26,6 @@ if TYPE_CHECKING:
 
 class _CallbackAction(argparse.Action):
     """Custom callback action."""
-
-    def reset(self) -> None:
-        """Reset state retained while parsing one source of arguments."""
 
     @abc.abstractmethod
     def __call__(
@@ -55,6 +53,27 @@ class _DoNothingAction(_CallbackAction):
         option_string: str | None = None,
     ) -> None:
         return None
+
+
+class _ExtendAction(argparse._AppendAction):
+    """Action that adds the value to a pre-existing list.
+
+    It is directly copied from the stdlib implementation which is only available
+    on 3.8+.
+    """
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: str | Sequence[Any] | None,
+        option_string: str | None = None,
+    ) -> None:
+        assert isinstance(values, (tuple, list))
+        current = getattr(namespace, self.dest, [])
+        assert isinstance(current, list)
+        current.extend(values)
+        setattr(namespace, self.dest, current)
 
 
 class _AccessRunObjectAction(_CallbackAction):
@@ -139,11 +158,7 @@ class _MessageHelpAction(_CallbackAction):
         option_string: str | None = "--help-msg",
     ) -> None:
         assert isinstance(values, (list, tuple))
-        values_to_print: list[str] = []
-        for msg in values:
-            assert isinstance(msg, str)
-            values_to_print += utils._check_csv(msg)
-        self.run.linter.msgs_store.help_message(values_to_print)
+        self.run.linter.msgs_store.help_message(values)
         sys.exit(0)
 
 
@@ -246,9 +261,10 @@ class _GenerateRCFileAction(_AccessRunObjectAction):
         values: str | Sequence[Any] | None,
         option_string: str | None = "--generate-rcfile",
     ) -> None:
-        # TODO: 4.x: Deprecate this after the auto-upgrade functionality of
-        # pylint-config is sufficient.
-        self.run.linter._generate_config(skipsections=("Commands",))
+        # TODO: 2.15: Deprecate this after discussion about this removal has been completed.
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", category=DeprecationWarning)
+            self.run.linter.generate_config(skipsections=("Commands",))
         sys.exit(0)
 
 
@@ -357,7 +373,7 @@ class _XableAction(_AccessLinterObjectAction):
         xabling_function: Callable[[str], None],
         values: str | Sequence[Any] | None,
         option_string: str | None,
-    ) -> None:
+    ):
         assert isinstance(values, (tuple, list))
         for msgid in utils._check_csv(values[0]):
             try:
@@ -414,9 +430,6 @@ class _EnableAction(_XableAction):
 class _OutputFormatAction(_AccessLinterObjectAction):
     """Callback action for setting the output format."""
 
-    def reset(self) -> None:
-        self._reporter_names: list[str] = []
-
     def __call__(
         self,
         parser: argparse.ArgumentParser,
@@ -428,22 +441,7 @@ class _OutputFormatAction(_AccessLinterObjectAction):
         assert isinstance(
             values[0], str
         ), "'output-format' should be a comma separated string of reporters"
-        self._reporter_names.append(values[0])
-        reporter_names = ",".join(self._reporter_names)
-
-        # Every format without a ':path' writes to stdout. More than one of them
-        # would print every message several times, interleaved.
-        stdout_formats = [name for name in reporter_names.split(",") if ":" not in name]
-        if len(stdout_formats) > 1:
-            names = ", ".join(f"'{name}'" for name in stdout_formats)
-            raise argparse.ArgumentError(
-                self,
-                f"only one output format can write to stdout, but {names} would all "
-                "write to it. Send the others to a file with 'format:path' "
-                "(for example 'json2:report.json').",
-            )
-
-        self.linter._load_reporters(reporter_names)
+        self.linter._load_reporters(values[0])
 
 
 class _AccessParserAction(_CallbackAction):

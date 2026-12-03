@@ -3,13 +3,7 @@
 'py-version' needs to be set to '3.7' or '3.8' and 'runtime-typing=no'.
 With 'from __future__ import annotations' present.
 """
-
 # pylint: disable=missing-docstring,invalid-name,unused-argument,line-too-long,unnecessary-direct-lambda-call
-
-# Disabled because of a bug with pypy 3.8 see
-# https://github.com/pylint-dev/pylint/pull/7918#issuecomment-1352737369
-# pylint: disable=multiple-statements
-
 from __future__ import annotations
 
 import collections
@@ -28,6 +22,7 @@ var6: typing.Iterable[int]  # [consider-using-alias]
 var7: typing.Hashable  # [consider-using-alias]
 var8: typing.ContextManager[str]  # [consider-using-alias]
 var9: typing.Pattern[str]  # [consider-using-alias]
+var10: typing.re.Match[str]  # [consider-using-alias]
 var11: list[int]
 var12: collections.abc
 var13: Awaitable[None]

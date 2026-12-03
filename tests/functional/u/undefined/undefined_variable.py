@@ -1,9 +1,11 @@
-# pylint: disable=missing-docstring, multiple-statements, import-outside-toplevel
-# pylint: disable=too-few-public-methods, bare-except, broad-except, invalid-name
+# pylint: disable=missing-docstring, multiple-statements, useless-object-inheritance, import-outside-toplevel
+# pylint: disable=too-few-public-methods, bare-except, broad-except
 # pylint: disable=using-constant-test, import-error, global-variable-not-assigned, unnecessary-comprehension
-# pylint: disable=unnecessary-lambda-assignment, use-yield-from
+# pylint: disable=unnecessary-lambda-assignment
 
+from __future__ import print_function
 
+# pylint: disable=wrong-import-position
 from typing import TYPE_CHECKING
 
 DEFINED = 1
@@ -104,7 +106,7 @@ class TestClass(Ancestor):  # [used-before-assignment]
         """
         class UsingBeforeDefinition(Empty):  # [used-before-assignment]
             """ uses Empty before definition """
-        class Empty:
+        class Empty(object):
             """ no op """
         return UsingBeforeDefinition
 
@@ -114,11 +116,11 @@ class TestClass(Ancestor):  # [used-before-assignment]
             """ no op """
         return MissingAncestor1
 
-class Self:
+class Self(object):
     """ Detect when using the same name inside the class scope. """
     obj = Self # [undefined-variable]
 
-class Self1:
+class Self1(object):
     """ No error should be raised here. """
 
     def test(self):
@@ -126,17 +128,17 @@ class Self1:
         return Self1
 
 
-class Ancestor:
+class Ancestor(object):
     """ No op """
 
-class Ancestor1:
+class Ancestor1(object):
     """ No op """
 
 NANA = BAT # [undefined-variable]
 del BAT  # [undefined-variable]
 
 
-class KeywordArgument:
+class KeywordArgument(object):
     """Test keyword arguments."""
 
     enable = True
@@ -184,11 +186,11 @@ def test_conditional_comprehension():
     return my_methods
 
 
-class MyError:
+class MyError(object):
     pass
 
 
-class MyClass:
+class MyClass(object):
     class MyError(MyError):
         pass
 
@@ -203,7 +205,7 @@ def dec(inp):
 # referencing parent class do not raise undefined variable
 # because at the time of their calling, the class name will
 # be populated
-# See https://github.com/pylint-dev/pylint/issues/704
+# See https://github.com/PyCQA/pylint/issues/704
 class LambdaClass:
     myattr = 1
     mylambda = lambda: LambdaClass.myattr
@@ -252,7 +254,7 @@ if TYPE_CHECKING:
     from datetime import datetime
 
 
-def func_should_fail(_dt: datetime):  # <3.14:[used-before-assignment]
+def func_should_fail(_dt: datetime):  # [used-before-assignment]
     pass
 
 
@@ -267,24 +269,15 @@ if TYPE_CHECKING:
 if TYPE_CHECKING:
     from collections import Counter
     from collections import OrderedDict
-    from collections import defaultdict
-    from collections import UserDict
 else:
     Counter = object
     OrderedDict = object
-    def defaultdict():
-        return {}
-    class UserDict(dict):
-        pass
 
 
 def tick(counter: Counter, name: str, dictionary: OrderedDict) -> OrderedDict:
     counter[name] += 1
     return dictionary
 
-defaultdict()
-
-UserDict()
 
 # pylint: disable=unused-argument
 def not_using_loop_variable_accordingly(iterator):
@@ -346,7 +339,7 @@ def decorated4(x):
     print(x)
 
 
-# https://github.com/pylint-dev/pylint/issues/5111
+# https://github.com/PyCQA/pylint/issues/5111
 # AssignAttr in orelse block of 'TYPE_CHECKING' shouldn't crash
 # Name being assigned must be imported in orelse block
 if TYPE_CHECKING:
@@ -374,13 +367,9 @@ GLOBAL_VAR_TWO: int
 
 
 class RepeatedReturnAnnotations:
-    def x(self, o: RepeatedReturnAnnotations) -> bool:  # <3.14:[undefined-variable]
+    def x(self, o: RepeatedReturnAnnotations) -> bool:  # [undefined-variable]
         pass
-    def y(self) -> RepeatedReturnAnnotations:  # <3.14:[undefined-variable]
+    def y(self) -> RepeatedReturnAnnotations:  # [undefined-variable]
         pass
-    def z(self) -> RepeatedReturnAnnotations:  # <3.14:[undefined-variable]
+    def z(self) -> RepeatedReturnAnnotations:  # [undefined-variable]
         pass
-
-class A:
-    def say_hello(self) -> __module__:  # <3.14:[undefined-variable]
-        ...

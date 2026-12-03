@@ -1,4 +1,4 @@
 [messages control]
-disable = invalid-name, global-variable-undefined
+disable = invalid-name
 [variables]
-allowed-redefined-builtins = dir, list, len
+allowed-redefined-builtins = dir, list

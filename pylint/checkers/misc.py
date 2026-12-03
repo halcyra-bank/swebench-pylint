@@ -1,6 +1,6 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 """Check source code is ascii only or has an encoding declaration (PEP 263)."""
 
@@ -14,12 +14,14 @@ from astroid import nodes
 
 from pylint.checkers import BaseRawFileChecker, BaseTokenChecker
 from pylint.typing import ManagedMessage
+from pylint.utils.pragma_parser import OPTION_PO, PragmaParserError, parse_pragma
 
 if TYPE_CHECKING:
     from pylint.lint import PyLinter
 
 
 class ByIdManagedMessagesChecker(BaseRawFileChecker):
+
     """Checks for messages that are enabled or disabled by id instead of symbol."""
 
     name = "miscellaneous"
@@ -28,7 +30,6 @@ class ByIdManagedMessagesChecker(BaseRawFileChecker):
             "%s",
             "use-symbolic-message-instead",
             "Used when a message is enabled or disabled by id.",
-            {"default_enabled": False},
         )
     }
     options = ()
@@ -42,7 +43,7 @@ class ByIdManagedMessagesChecker(BaseRawFileChecker):
     def process_module(self, node: nodes.Module) -> None:
         """Inspect the source file to find messages activated or deactivated by id."""
         managed_msgs = self._get_by_id_managed_msgs()
-        for mod_name, msgid, symbol, lineno, is_disabled in managed_msgs:
+        for (mod_name, msgid, symbol, lineno, is_disabled) in managed_msgs:
             if mod_name == node.name:
                 verb = "disable" if is_disabled else "enable"
                 txt = f"'{msgid}' is cryptic: use '# pylint: {verb}={symbol}' instead"
@@ -51,7 +52,8 @@ class ByIdManagedMessagesChecker(BaseRawFileChecker):
 
 
 class EncodingChecker(BaseTokenChecker, BaseRawFileChecker):
-    """BaseChecker for encoding issues and fixme notes.
+
+    """BaseChecker for encoding issues.
 
     Checks for:
     * warning notes in the code like FIXME, XXX
@@ -90,15 +92,6 @@ class EncodingChecker(BaseTokenChecker, BaseRawFileChecker):
                 "default": "",
             },
         ),
-        (
-            "check-fixme-in-docstring",
-            {
-                "type": "yn",
-                "metavar": "<y or n>",
-                "default": False,
-                "help": "Whether or not to search for fixme's in docstrings.",
-            },
-        ),
     )
 
     def open(self) -> None:
@@ -106,21 +99,11 @@ class EncodingChecker(BaseTokenChecker, BaseRawFileChecker):
 
         notes = "|".join(re.escape(note) for note in self.linter.config.notes)
         if self.linter.config.notes_rgx:
-            notes += f"|{self.linter.config.notes_rgx}"
+            regex_string = rf"#\s*({notes}|{self.linter.config.notes_rgx})(?=(:|\s|\Z))"
+        else:
+            regex_string = rf"#\s*({notes})(?=(:|\s|\Z))"
 
-        comment_regex = rf"#\s*(?P<msg>({notes})(?=(:|\s|\Z)).*?$)"
-        self._comment_fixme_pattern = re.compile(comment_regex, re.IGNORECASE)
-
-        # single line docstring like '''this''' or """this"""
-        docstring_regex = rf"((\"\"\")|(\'\'\'))\s*(?P<msg>({notes})(?=(:|\s|\Z)).*?)((\"\"\")|(\'\'\'))"
-        self._docstring_fixme_pattern = re.compile(docstring_regex, re.IGNORECASE)
-
-        # multiline docstrings which will be split into newlines
-        # so we do not need to look for quotes/double-quotes
-        multiline_docstring_regex = rf"^\s*(?P<msg>({notes})(?=(:|\s|\Z)).*$)"
-        self._multiline_docstring_fixme_pattern = re.compile(
-            multiline_docstring_regex, re.IGNORECASE
-        )
+        self._fixme_pattern = re.compile(regex_string, re.I)
 
     def _check_encoding(
         self, lineno: int, line: bytes, file_encoding: str
@@ -151,40 +134,46 @@ class EncodingChecker(BaseTokenChecker, BaseRawFileChecker):
         """Inspect the source to find fixme problems."""
         if not self.linter.config.notes:
             return
-        for token_info in tokens:
-            if token_info.type == tokenize.COMMENT:
-                if match := self._comment_fixme_pattern.match(token_info.string):
-                    self.add_message(
-                        "fixme",
-                        col_offset=token_info.start[1] + 1,
-                        args=match.group("msg"),
-                        line=token_info.start[0],
-                    )
-            elif self.linter.config.check_fixme_in_docstring:
-                if self._is_multiline_docstring(token_info):
-                    docstring_lines = token_info.string.split("\n")
-                    for line_no, line in enumerate(docstring_lines):
-                        if match := self._multiline_docstring_fixme_pattern.match(line):
-                            self.add_message(
-                                "fixme",
-                                col_offset=token_info.start[1] + 1,
-                                args=match.group("msg"),
-                                line=token_info.start[0] + line_no,
-                            )
-                elif match := self._docstring_fixme_pattern.match(token_info.string):
-                    self.add_message(
-                        "fixme",
-                        col_offset=token_info.start[1] + 1,
-                        args=match.group("msg"),
-                        line=token_info.start[0],
-                    )
-
-    def _is_multiline_docstring(self, token_info: tokenize.TokenInfo) -> bool:
-        return (
-            token_info.type == tokenize.STRING
-            and (token_info.line.lstrip().startswith(('"""', "'''")))
-            and "\n" in token_info.line.rstrip()
+        comments = (
+            token_info for token_info in tokens if token_info.type == tokenize.COMMENT
         )
+        for comment in comments:
+            comment_text = comment.string[1:].lstrip()  # trim '#' and white-spaces
+
+            # handle pylint disable clauses
+            disable_option_match = OPTION_PO.search(comment_text)
+            if disable_option_match:
+                try:
+                    values = []
+                    try:
+                        for pragma_repr in (
+                            p_rep
+                            for p_rep in parse_pragma(disable_option_match.group(2))
+                            if p_rep.action == "disable"
+                        ):
+                            values.extend(pragma_repr.messages)
+                    except PragmaParserError:
+                        # Printing useful information dealing with this error is done in the lint package
+                        pass
+                except ValueError:
+                    self.add_message(
+                        "bad-inline-option",
+                        args=disable_option_match.group(1).strip(),
+                        line=comment.start[0],
+                    )
+                    continue
+                self.linter.add_ignored_message("fixme", line=comment.start[0])
+                continue
+
+            # emit warnings if necessary
+            match = self._fixme_pattern.search("#" + comment_text.lower())
+            if match:
+                self.add_message(
+                    "fixme",
+                    col_offset=comment.start[1] + 1,
+                    args=comment_text,
+                    line=comment.start[0],
+                )
 
 
 def register(linter: PyLinter) -> None:

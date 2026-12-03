@@ -1,10 +1,10 @@
 """Test the generated-members config option."""
-# pylint: disable=pointless-statement, invalid-name
+# pylint: disable=pointless-statement, invalid-name, useless-object-inheritance
 from __future__ import annotations
 from astroid import nodes
 from pylint import checkers
 
-class Klass:
+class Klass(object):
     """A class with a generated member."""
 
 print(Klass().DoesNotExist)
@@ -20,7 +20,7 @@ session.rollback()
 SESSION.rollback()
 
 
-# https://github.com/pylint-dev/pylint/issues/6594
+# https://github.com/PyCQA/pylint/issues/6594
 # Don't emit no-member inside type annotations
 # with PEP 563 'from __future__ import annotations'
 print(Klass.X)  # [no-member]

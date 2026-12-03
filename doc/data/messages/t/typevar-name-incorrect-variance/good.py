@@ -1,3 +1,1 @@
-from typing import TypeVar
-
-T = TypeVar("T")
+# This is a placeholder for correct code for this message.

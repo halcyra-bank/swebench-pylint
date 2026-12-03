@@ -1,4 +1,4 @@
 try:
-    import platform_specific_module
+    1 / 0
 except:  # [bare-except]
-    platform_specific_module = None
+    pass

@@ -1,29 +1,21 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 
 import pytest
 from astroid.nodes.scoped_nodes import Module
 
-from pylint.lint import augmented_sys_path, discover_package_path
+from pylint.lint import fix_import_path
 from pylint.pyreverse.inspector import Project, project_from_files
 from pylint.testutils.pyreverse import PyreverseConfig
-from pylint.typing import GetProjectCallable
-
-
-@pytest.fixture()
-def default_args() -> Sequence[str]:
-    """Provides default command-line arguments for tests."""
-    return ["data"]
 
 
 @pytest.fixture()
 def default_config() -> PyreverseConfig:
-    """Provides default configuration for tests."""
     return PyreverseConfig()
 
 
@@ -36,10 +28,9 @@ def colorized_dot_config() -> PyreverseConfig:
 
 
 @pytest.fixture()
-def no_standalone_dot_config() -> PyreverseConfig:
+def vcg_config() -> PyreverseConfig:
     return PyreverseConfig(
-        output_format="dot",
-        no_standalone=True,
+        output_format="vcg",
     )
 
 
@@ -74,24 +65,16 @@ def html_config() -> PyreverseConfig:
     )
 
 
-@pytest.fixture()
-def depth_limited_config(default_max_depth: int) -> PyreverseConfig:
-    return PyreverseConfig(
-        max_depth=default_max_depth,
-    )
-
-
 @pytest.fixture(scope="session")
-def get_project() -> GetProjectCallable:
+def get_project() -> Callable:
     def _get_project(module: str, name: str | None = "No Name") -> Project:
         """Return an astroid project representation."""
 
-        def _astroid_wrapper(
-            func: Callable[[str], Module], modname: str, _verbose: bool = False
-        ) -> Module:
+        def _astroid_wrapper(func: Callable, modname: str) -> Module:
             return func(modname)
 
-        with augmented_sys_path([discover_package_path(module, [])]):
-            return project_from_files([module], _astroid_wrapper, project_name=name)
+        with fix_import_path([module]):
+            project = project_from_files([module], _astroid_wrapper, project_name=name)
+        return project
 
     return _get_project

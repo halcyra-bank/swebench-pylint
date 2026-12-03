@@ -1,8 +1,8 @@
 """ Dictionaries are reversible starting on python 3.8"""
+
 # pylint: disable=missing-docstring
 
-# This can't be detected since changes to locals aren't backported
-reversed({'a': 1, 'b': 2})
+reversed({'a': 1, 'b': 2}) # [bad-reversed-sequence]
 
 
 class InheritDict(dict):

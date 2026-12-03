@@ -1,4 +1,4 @@
 """Test deprecated modules."""
-# pylint: disable=unused-import, import-error
+# pylint: disable=unused-import
 
-import formatter # [deprecated-module]
+import optparse # [deprecated-module]

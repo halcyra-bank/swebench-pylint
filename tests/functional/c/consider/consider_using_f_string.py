@@ -1,4 +1,4 @@
-"""Test to see if an f-string would be possible and consider-using-f-string should be raised"""
+"""Test to see if a f-string would be possible and consider-using-f-string should be raised"""
 # pylint: disable=unused-variable, invalid-name, missing-function-docstring, pointless-statement
 # pylint: disable=expression-not-assigned, repeated-keyword, too-many-locals
 
@@ -39,7 +39,6 @@ def print_good():
     print("{}".format("\n".join(i for i in "string")))
     print("%s" % "\n")
     print("%s" % "\n".join(i for i in "string"))
-    print("{%s}%s" % (PARAM_1, PARAM_2))
 
 
 def print_bad():
@@ -128,11 +127,3 @@ def regression_tests():
         print(value)
 
     wrap_print(value="{}".format)
-
-
-def invalid_format_string_good():
-    """Should not raise message when `.format` is called with an invalid format string."""
-    # pylint: disable=bad-format-string
-    print("{a[0] + a[1]}".format(a=[0, 1]))
-    print("{".format(a=1))
-    print("{".format(1))

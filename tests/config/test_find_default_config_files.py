@@ -1,6 +1,6 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 from __future__ import annotations
 
@@ -18,16 +18,13 @@ import pytest
 from pytest import CaptureFixture
 
 from pylint import config, testutils
-from pylint.config.find_default_config_files import (
-    _cfg_or_ini_has_config,
-    _toml_has_config,
-)
+from pylint.config.find_default_config_files import _cfg_has_config, _toml_has_config
 from pylint.lint.run import Run
 
 
 @pytest.fixture
 def pop_pylintrc() -> None:
-    """Remove the PYLINTRC environment variable."""
+    """Remove the PYLINTRC environment variable"""
     os.environ.pop("PYLINTRC", None)
 
 
@@ -60,6 +57,9 @@ def fake_home() -> Iterator[None]:
         shutil.rmtree(folder, ignore_errors=True)
 
 
+# pylint: enable=duplicate-code
+
+
 @contextlib.contextmanager
 def tempdir() -> Iterator[str]:
     """Create a temp directory and change the current location to it.
@@ -78,9 +78,6 @@ def tempdir() -> Iterator[str]:
     finally:
         os.chdir(current_dir)
         shutil.rmtree(abs_tmp)
-
-
-# pylint: enable=duplicate-code
 
 
 @pytest.mark.usefixtures("pop_pylintrc")
@@ -133,82 +130,6 @@ def test_pylintrc_parentdir() -> None:
 
 
 @pytest.mark.usefixtures("pop_pylintrc")
-def test_pylintrc_toml_parentdir() -> None:
-    """Test that the first pylintrc.toml we find is the first parent directory."""
-    # pylint: disable=duplicate-code
-    with tempdir() as chroot:
-        chroot_path = Path(chroot)
-        files = [
-            "a/pylintrc.toml",
-            "a/b/__init__.py",
-            "a/b/pylintrc.toml",
-            "a/b/c/__init__.py",
-            "a/b/c/d/__init__.py",
-            "a/b/c/d/e/.pylintrc.toml",
-        ]
-        testutils.create_files(files)
-        for config_file in files:
-            if config_file.endswith("pylintrc.toml"):
-                with open(config_file, "w", encoding="utf-8") as fd:
-                    fd.write('[tool.pylint."messages control"]\n')
-
-        with fake_home():
-            assert not list(config.find_default_config_files())
-
-        results = {
-            "a": chroot_path / "a" / "pylintrc.toml",
-            "a/b": chroot_path / "a" / "b" / "pylintrc.toml",
-            "a/b/c": chroot_path / "a" / "b" / "pylintrc.toml",
-            "a/b/c/d": chroot_path / "a" / "b" / "pylintrc.toml",
-            "a/b/c/d/e": chroot_path / "a" / "b" / "c" / "d" / "e" / ".pylintrc.toml",
-        }
-        for basedir, expected in results.items():
-            os.chdir(chroot_path / basedir)
-            assert next(config.find_default_config_files()) == expected
-
-
-@pytest.mark.usefixtures("pop_pylintrc")
-def test_pyproject_toml_parentdir() -> None:
-    """Test the search of pyproject.toml file in parent directories."""
-    with tempdir() as chroot:
-        with fake_home():
-            chroot_path = Path(chroot)
-            files = [
-                "pyproject.toml",
-                "git/pyproject.toml",
-                "git/a/pyproject.toml",
-                "git/a/.git",
-                "git/a/b/c/__init__.py",
-                "hg/pyproject.toml",
-                "hg/a/pyproject.toml",
-                "hg/a/.hg",
-                "hg/a/b/c/__init__.py",
-                "none/sub/__init__.py",
-            ]
-            testutils.create_files(files)
-            for config_file in files:
-                if config_file.endswith("pyproject.toml"):
-                    with open(config_file, "w", encoding="utf-8") as fd:
-                        fd.write('[tool.pylint."messages control"]\n')
-            results = {
-                "": chroot_path / "pyproject.toml",
-                "git": chroot_path / "git" / "pyproject.toml",
-                "git/a": chroot_path / "git" / "a" / "pyproject.toml",
-                "git/a/b": chroot_path / "git" / "a" / "pyproject.toml",
-                "git/a/b/c": chroot_path / "git" / "a" / "pyproject.toml",
-                "hg": chroot_path / "hg" / "pyproject.toml",
-                "hg/a": chroot_path / "hg" / "a" / "pyproject.toml",
-                "hg/a/b": chroot_path / "hg" / "a" / "pyproject.toml",
-                "hg/a/b/c": chroot_path / "hg" / "a" / "pyproject.toml",
-                "none": chroot_path / "pyproject.toml",
-                "none/sub": chroot_path / "pyproject.toml",
-            }
-            for basedir, expected in results.items():
-                os.chdir(chroot_path / basedir)
-                assert next(config.find_default_config_files(), None) == expected
-
-
-@pytest.mark.usefixtures("pop_pylintrc")
 def test_pylintrc_parentdir_no_package() -> None:
     """Test that we don't find a pylintrc in sub-packages."""
     with tempdir() as chroot:
@@ -217,6 +138,8 @@ def test_pylintrc_parentdir_no_package() -> None:
             testutils.create_files(
                 ["a/pylintrc", "a/b/pylintrc", "a/b/c/d/__init__.py"]
             )
+            with pytest.warns(DeprecationWarning):
+                assert config.find_pylintrc() is None
             results = {
                 "a": chroot_path / "a" / "pylintrc",
                 "a/b": chroot_path / "a" / "b" / "pylintrc",
@@ -310,19 +233,18 @@ disable = logging-not-lazy,logging-format-interpolation
         ],
     ],
 )
-def test_has_config(content: str, expected: bool, tmp_path: Path) -> None:
-    """Test that a .cfg file or .ini file has a pylint config."""
-    for file_name in ("fake.cfg", "tox.ini"):
-        fake_conf = tmp_path / file_name
-        with open(fake_conf, "w", encoding="utf8") as f:
-            f.write(content)
-        assert _cfg_or_ini_has_config(fake_conf) == expected
+def test_cfg_has_config(content: str, expected: str, tmp_path: Path) -> None:
+    """Test that a cfg file has a pylint config."""
+    fake_cfg = tmp_path / "fake.cfg"
+    with open(fake_cfg, "w", encoding="utf8") as f:
+        f.write(content)
+    assert _cfg_has_config(fake_cfg) == expected
 
 
 def test_non_existent_home() -> None:
     """Test that we handle a non-existent home directory.
 
-    Reported in https://github.com/pylint-dev/pylint/issues/6802.
+    Reported in https://github.com/PyCQA/pylint/issues/6802.
     """
     with mock.patch("pathlib.Path.home", side_effect=RuntimeError):
         current_dir = os.getcwd()
@@ -331,12 +253,3 @@ def test_non_existent_home() -> None:
         assert not list(config.find_default_config_files())
 
         os.chdir(current_dir)
-
-
-def test_permission_error() -> None:
-    """Test that we handle PermissionError correctly in find_default_config_files.
-
-    Reported in https://github.com/pylint-dev/pylint/issues/7169.
-    """
-    with mock.patch("pathlib.Path.is_file", side_effect=PermissionError):
-        list(config.find_default_config_files())

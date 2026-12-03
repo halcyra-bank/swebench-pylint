@@ -1,6 +1,6 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 from __future__ import annotations
 
@@ -105,10 +105,8 @@ SEARCH_DICT_BYTE_UTF8 = {
 def test_map_positions_to_result(
     line: pylint.checkers.unicode._StrLike,
     expected: dict[int, pylint.checkers.unicode._BadChar],
-    search_dict: dict[
-        pylint.checkers.unicode._StrLike, pylint.checkers.unicode._BadChar
-    ],
-) -> None:
+    search_dict,
+):
     """Test all possible outcomes for map position function in UTF-8 and ASCII."""
     if isinstance(line, bytes):
         newline = b"\n"
@@ -135,7 +133,7 @@ def test_map_positions_to_result(
         pytest.param(b"12345678\n\r", id="wrong_order_byte"),
     ],
 )
-def test_line_length(line: pylint.checkers.unicode._StrLike) -> None:
+def test_line_length(line: pylint.checkers.unicode._StrLike):
     assert pylint.checkers.unicode._line_length(line, "utf-8") == 10
 
 
@@ -148,7 +146,7 @@ def test_line_length(line: pylint.checkers.unicode._StrLike) -> None:
         pytest.param("12345678\n\r", id="wrong_order"),
     ],
 )
-def test_line_length_utf16(line: str) -> None:
+def test_line_length_utf16(line: str):
     assert pylint.checkers.unicode._line_length(line.encode("utf-16"), "utf-16") == 10
 
 
@@ -161,7 +159,7 @@ def test_line_length_utf16(line: str) -> None:
         pytest.param("12345678\n\r", id="wrong_order"),
     ],
 )
-def test_line_length_utf32(line: str) -> None:
+def test_line_length_utf32(line: str):
     assert pylint.checkers.unicode._line_length(line.encode("utf-32"), "utf-32") == 10
 
 
@@ -171,6 +169,7 @@ def test_line_length_utf32(line: str) -> None:
         ("utf-8sig", "utf-8"),
         ("utf8", "utf-8"),
         ("utf 8", "utf-8"),
+        ("utf-8", "utf-8"),
         ("utf-8", "utf-8"),
         ("utf-16", "utf-16"),
         ("utf-32", "utf-32"),
@@ -187,7 +186,7 @@ def test_line_length_utf32(line: str) -> None:
         ("ASCII", "ascii"),
     ],
 )
-def test__normalize_codec_name(codec: str, expected: str) -> None:
+def test__normalize_codec_name(codec: str, expected: str):
     assert pylint.checkers.unicode._normalize_codec_name(codec) == expected
 
 
@@ -217,7 +216,7 @@ def test__normalize_codec_name(codec: str, expected: str) -> None:
 )
 def test___fix_utf16_32_line_stream(
     tmp_path: Path, codec: str, line_ending: str, final_new_line: bool
-) -> None:
+):
     """Content of stream should be the same as should be the length."""
 
     def decode_line(line: bytes, codec: str) -> str:
@@ -261,5 +260,5 @@ def test___fix_utf16_32_line_stream(
         ("ascii", 1),
     ],
 )
-def test__byte_to_str_length(codec: str, expected: int) -> None:
+def test__byte_to_str_length(codec: str, expected: int):
     assert pylint.checkers.unicode._byte_to_str_length(codec) == expected

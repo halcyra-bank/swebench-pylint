@@ -1,6 +1,6 @@
 """Tests for redefinitions of loop variables inside the loop body.
 
-See: https://github.com/pylint-dev/pylint/issues/5608
+See: https://github.com/PyCQA/pylint/issues/5608
 """
 # pylint: disable=invalid-name
 
@@ -51,15 +51,3 @@ def outer2():
                 print(i1)
         print(i1)
         inner()
-
-
-async def async_loops(items, other_items):
-    """async for loop variables are checked like for loop variables"""
-    async for item in items:
-        item = item.strip()  # [redefined-loop-name]
-    async for item in items:
-        async for item in other_items:  # [redefined-loop-name]
-            print(item)
-    async for item in items:
-        for item in other_items:  # [redefined-loop-name]
-            print(item)

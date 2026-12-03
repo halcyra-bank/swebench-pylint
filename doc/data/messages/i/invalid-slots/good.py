@@ -1,2 +1,1 @@
-class Person:
-    __slots__ = ("name", "age")
+# This is a placeholder for correct code for this message.

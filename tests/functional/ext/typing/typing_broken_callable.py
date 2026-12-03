@@ -4,7 +4,7 @@ https://bugs.python.org/issue42965
 
 Use 'typing.Callable' instead.
 """
-# pylint: disable=missing-docstring,unsubscriptable-object,invalid-name
+# pylint: disable=missing-docstring,unsubscriptable-object
 import collections.abc
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Optional, Union

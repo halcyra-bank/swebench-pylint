@@ -1,6 +1,6 @@
 """Check invalid value returned by __len__ """
 
-# pylint: disable=too-few-public-methods,missing-docstring,import-error,unnecessary-lambda-assignment
+# pylint: disable=too-few-public-methods,missing-docstring,import-error,useless-object-inheritance,unnecessary-lambda-assignment
 import sys
 
 import six
@@ -8,14 +8,14 @@ import six
 from missing import Missing
 
 
-class FirstGoodLen:
+class FirstGoodLen(object):
     """__len__ returns <type 'int'>"""
 
     def __len__(self):
         return 0
 
 
-class SecondGoodLen:
+class SecondGoodLen(object):
     """__len__ returns <type 'long'>"""
 
     def __len__(self):
@@ -28,44 +28,44 @@ class LenMetaclass(type):
 
 
 @six.add_metaclass(LenMetaclass)
-class ThirdGoodLen:
+class ThirdGoodLen(object):
     """Length through the metaclass."""
 
 
-class FirstBadLen:
+class FirstBadLen(object):
     """ __len__ returns a negative integer """
 
     def __len__(self):  # [invalid-length-returned]
         return -1
 
 
-class SecondBadLen:
+class SecondBadLen(object):
     """ __len__ returns non-int """
 
     def __len__(self):  # [invalid-length-returned]
         return 3.0
 
 
-class ThirdBadLen:
+class ThirdBadLen(object):
     """ __len__ returns node which does not have 'value' in AST """
 
     def __len__(self):  # [invalid-length-returned]
         return lambda: 3
 
 
-class NonRegression:
+class NonRegression(object):
     """ __len__ returns nothing """
 
     def __len__(self):  # [invalid-length-returned]
         print(3.0)
 
 
-class AmbigousLen:
+class AmbigousLen(object):
     """ Uninferable return value """
     __len__ = lambda self: Missing
 
 
-class AnotherAmbiguousLen:
+class AnotherAmbiguousLen(object):
     """Potential uninferable return value"""
     def __len__(self):
         return int(Missing)

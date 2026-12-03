@@ -1,2 +1,1 @@
-def print_fruit():
-    print("apples")
+# This is a placeholder for correct code for this message.

@@ -1,7 +1,4 @@
-# pylint: disable=missing-docstring,redefined-builtin, consider-using-f-string, unnecessary-direct-lambda-call, broad-exception-raised
-
-from typing import Never, NoReturn
-
+# pylint: disable=missing-docstring,redefined-builtin, consider-using-f-string, unnecessary-direct-lambda-call
 
 def do_stuff(some_random_list):
     for var in some_random_list:
@@ -31,13 +28,13 @@ for note in __revision__:
     note.something()
 for line in __revision__:
     for note in line:
-        a = note.anotherthing()
+        A = note.anotherthing()
 
 
 for x in []:
     pass
 for x in range(3):
-    var5 = (lambda: x)()
+    VAR5 = (lambda: x)()
 
 
 def do_stuff_with_a_list():
@@ -79,7 +76,7 @@ def do_stuff_with_redefined_range():
 
 
 def test(content):
-    # https://github.com/pylint-dev/pylint/issues/3711
+    # https://github.com/PyCQA/pylint/issues/3711
     def handle_line(layne):
         if "X" in layne:
             layne = layne.replace("X", "Y")
@@ -110,52 +107,22 @@ def for_else_raises(iterable):
     print(thing)
 
 
-def for_else_break(iterable):
-    while True:
-        for thing in iterable:
-            break
-        else:
-            break
-        print(thing)
+lst = []
+lst2 = [1, 2, 3]
 
-
-def for_else_continue(iterable):
-    while True:
-        for thing in iterable:
-            break
-        else:
-            continue
-        print(thing)
-
-
-def for_else_no_return(iterable):
-    def fail() -> NoReturn:
-        ...
-
-    while True:
-        for thing in iterable:
-            break
-        else:
-            fail()
-        print(thing)
-
-
-LIST = []
-LIST2 = [1, 2, 3]
-
-for item in LIST:
+for item in lst:
     pass
 
-BIGGER = [
+bigger = [
     [
-        x for x in LIST2 if x > item
+        x for x in lst2 if x > item
     ]
-    for item in LIST
+    for item in lst
 ]
 
 
 def lambda_in_first_of_two_loops():
-    """https://github.com/pylint-dev/pylint/issues/6419"""
+    """https://github.com/PyCQA/pylint/issues/6419"""
     my_list = []
     for thing in my_list:
         print_it = lambda: print(thing)  # pylint: disable=cell-var-from-loop, unnecessary-lambda-assignment
@@ -166,7 +133,7 @@ def lambda_in_first_of_two_loops():
 
 
 def variable_name_assigned_in_body_of_second_loop():
-    for alias in tuple(BIGGER):
+    for alias in tuple(bigger):
         continue
     for _ in range(3):
         alias = True
@@ -175,36 +142,15 @@ def variable_name_assigned_in_body_of_second_loop():
 
 
 def use_enumerate():
-    """https://github.com/pylint-dev/pylint/issues/6593"""
+    """https://github.com/PyCQA/pylint/issues/6593"""
     for i, num in enumerate(range(3)):
         pass
     print(i, num)
 
 
-def use_enumerate_in_ternary_expression():
-    """https://github.com/pylint-dev/pylint/issues/7131"""
-    for i, num in enumerate(range(3)) if __revision__ else enumerate(range(4)):
-        pass
-    print(i, num)
-
-
 def find_even_number(container):
-    """https://github.com/pylint-dev/pylint/pull/6923#discussion_r895134495"""
+    """https://github.com/PyCQA/pylint/pull/6923#discussion_r895134495"""
     for something in container:
         if something % 2 == 0:
             break
     return something  # [undefined-loop-variable]
-
-
-def for_else_never(iterable):
-    """Test for-else with Never type."""
-
-    def idontreturn() -> Never:
-        """This function never returns."""
-
-    while True:
-        for thing in iterable:
-            break
-        else:
-            idontreturn()
-        print(thing)

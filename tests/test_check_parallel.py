@@ -1,6 +1,6 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 """Puts the check_parallel system under test."""
 
@@ -9,38 +9,23 @@
 from __future__ import annotations
 
 import argparse
+import multiprocessing
 import os
-import sys
-from concurrent.futures.process import BrokenProcessPool, ProcessPoolExecutor
-from pathlib import Path
-from pickle import PickleError
-from types import SimpleNamespace
-from typing import TYPE_CHECKING
-from unittest.mock import patch
 
 import dill
 import pytest
+from astroid import nodes
 
 import pylint.interfaces
 import pylint.lint.parallel
 from pylint.checkers import BaseRawFileChecker
-from pylint.checkers.imports import ImportsChecker
-from pylint.config.config_initialization import _config_initialization
-from pylint.extensions.while_used import WhileChecker
-from pylint.lint import PyLinter, augmented_sys_path
+from pylint.lint import PyLinter
 from pylint.lint.parallel import _worker_check_single_file as worker_check_single_file
 from pylint.lint.parallel import _worker_initialize as worker_initialize
 from pylint.lint.parallel import check_parallel
-from pylint.reporters.progress_reporters import ProgressReporter
 from pylint.testutils import GenericTestReporter as Reporter
-from pylint.testutils.utils import _test_cwd
 from pylint.typing import FileItem
 from pylint.utils import LinterStats, ModuleStats
-
-if TYPE_CHECKING:
-    from unittest.mock import MagicMock
-
-    from astroid import nodes
 
 
 def _gen_file_data(idx: int = 0) -> FileItem:
@@ -48,11 +33,12 @@ def _gen_file_data(idx: int = 0) -> FileItem:
     filepath = os.path.abspath(
         os.path.join(os.path.dirname(__file__), "input", "similar1")
     )
-    return FileItem(
+    file_data = FileItem(
         f"--test-file_data-name-{idx}--",
         filepath,
         f"--test-file_data-modname-{idx}--",
     )
+    return file_data
 
 
 def _gen_file_datas(count: int = 1) -> list[FileItem]:
@@ -123,7 +109,7 @@ class ParallelTestChecker(BaseRawFileChecker):
         for _ in self.data[1::2]:  # Work on pairs of files, see class docstring.
             self.add_message("R9999", args=("From process_module, two files seen.",))
 
-    def get_map_data(self) -> list[str]:
+    def get_map_data(self):
         return self.data
 
     def reduce_map_data(self, linter: PyLinter, data: list[list[str]]) -> None:
@@ -174,10 +160,10 @@ class ThirdParallelTestChecker(ParallelTestChecker):
 class TestCheckParallelFramework:
     """Tests the check_parallel() function's framework."""
 
-    def setup_class(self) -> None:
+    def setup_class(self):
         self._prev_global_linter = pylint.lint.parallel._worker_linter
 
-    def teardown_class(self) -> None:
+    def teardown_class(self):
         pylint.lint.parallel._worker_linter = self._prev_global_linter
 
     def test_worker_initialize(self) -> None:
@@ -185,176 +171,25 @@ class TestCheckParallelFramework:
         worker_initialize(linter=dill.dumps(linter))
         assert isinstance(pylint.lint.parallel._worker_linter, type(linter))
 
-    def test_worker_initialize_with_package_paths(self) -> None:
-        linter = PyLinter(reporter=Reporter())
-        with augmented_sys_path([]):
-            worker_initialize(
-                linter=dill.dumps(linter), extra_packages_paths=["fake-path"]
-            )
-            assert "fake-path" in sys.path
-
-    def test_worker_initialize_reregisters_custom_plugins(self) -> None:
-        linter = PyLinter(reporter=Reporter())
-        linter.load_plugin_modules(["pylint.extensions.private_import"])
-
-        pickled = dill.dumps(linter)
-        with patch(
-            "pylint.extensions.private_import.register", side_effect=AssertionError
-        ):
-            with pytest.raises(AssertionError):
-                worker_initialize(linter=pickled)
-
     @pytest.mark.needs_two_cores
     def test_worker_initialize_pickling(self) -> None:
         """Test that we can pickle objects that standard pickling in multiprocessing can't.
 
         See:
         https://stackoverflow.com/questions/8804830/python-multiprocessing-picklingerror-cant-pickle-type-function
-        https://github.com/pylint-dev/pylint/pull/5584
+        https://github.com/PyCQA/pylint/pull/5584
         """
         linter = PyLinter(reporter=Reporter())
         linter.attribute = argparse.ArgumentParser()  # type: ignore[attr-defined]
-        with ProcessPoolExecutor(
-            max_workers=2, initializer=worker_initialize, initargs=(dill.dumps(linter),)
-        ) as executor:
-            executor.map(print, [1, 2])
-
-    def test_worker_initialize_custom_plugins(self) -> None:
-        """Test plugins are initialized (only once) and messages are set to
-        enabled and disabled correctly, after the worker linter is initialized.
-        """
-        linter = PyLinter(reporter=Reporter())
-        linter.load_default_plugins()
-        config_data = {
-            "load-plugins": (
-                "pylint.extensions.code_style,"
-                "pylint.extensions.typing,"
-                "pylint.checkers.raw_metrics,"  # Custom report
-            ),
-        }
-        config_args = [
-            "--enable=consider-using-augmented-assign",
-            "--disable=consider-alternative-union-syntax",
-        ]
-        with patch(
-            "pylint.config.config_file_parser._ConfigurationFileParser.parse_config_file",
-            return_value=(config_data, config_args),
-        ):
-            _config_initialization(linter, [])
-        assert len(linter._checkers["code_style"]) == 1
-        assert len(linter._checkers["typing"]) == 1
-        assert len(linter._checkers["metrics"]) == 2
-        old_metrics_checker = linter._checkers["metrics"][-1]
-        assert len(linter._reports[old_metrics_checker]) == 2
-        assert linter.is_message_enabled("consider-using-augmented-assign") is True
-        assert (  # default disabled
-            linter.is_message_enabled("prefer-typing-namedtuple") is False
-        )
-        assert linter.is_message_enabled("consider-alternative-union-syntax") is False
-
-        worker_initialize(linter=dill.dumps(linter))
-        worker_linter = pylint.lint.parallel._worker_linter
-        assert isinstance(worker_linter, PyLinter)
-        assert len(worker_linter._registered_dynamic_plugin_checkers) == 3
-        assert len(worker_linter._checkers["code_style"]) == 1
-        assert len(worker_linter._checkers["typing"]) == 1
-        assert len(worker_linter._checkers["metrics"]) == 2
-        # The base checker overwrite __eq__ and __hash__ to only compare name and msgs.
-        # Thus, while the ids for the metrics checker are different, they have the same
-        # hash. That is used as key for the '_reports' dict.
-        new_metrics_checker = worker_linter._checkers["metrics"][-1]
-        assert id(old_metrics_checker) != id(new_metrics_checker)
-        assert old_metrics_checker == new_metrics_checker
-        assert len(worker_linter._reports[new_metrics_checker]) == 2
-        assert linter.is_message_enabled("consider-using-augmented-assign") is True
-        assert (  # default disabled
-            linter.is_message_enabled("prefer-typing-namedtuple") is False
-        )
-        assert linter.is_message_enabled("consider-alternative-union-syntax") is False
-
-    def test_worker_initialize_custom_plugins_from_command_line(self) -> None:
-        """Plugins loaded from the command line are not registered twice.
-
-        Same as `test_worker_initialize_custom_plugins`, but the plugins come from
-        `--load-plugins`. Those are loaded before the config file (and `init-hook`
-        plugins even earlier), so they used to be missing from
-        `_registered_dynamic_plugin_checkers`: the worker could not remove them
-        and ended up running two instances of every checker.
-        """
-        linter = PyLinter(reporter=Reporter())
-        linter.load_default_plugins()
-        linter.load_plugin_modules(
-            [
-                "pylint.extensions.code_style",
-                "pylint.extensions.typing",
-                "pylint.checkers.raw_metrics",
-            ]
-        )
-        with patch(
-            "pylint.config.config_file_parser._ConfigurationFileParser.parse_config_file",
-            return_value=({}, []),
-        ):
-            _config_initialization(linter, [])
-        assert len(linter._registered_dynamic_plugin_checkers) == 3
-        assert len(linter._checkers["code_style"]) == 1
-
-        worker_initialize(linter=dill.dumps(linter))
-        worker_linter = pylint.lint.parallel._worker_linter
-        assert isinstance(worker_linter, PyLinter)
-        assert len(worker_linter._registered_dynamic_plugin_checkers) == 3
-        assert len(worker_linter._checkers["code_style"]) == 1
-        assert len(worker_linter._checkers["typing"]) == 1
-        assert len(worker_linter._checkers["metrics"]) == 2
-
-    def test_worker_initialize_plugin_failing_after_registering(self) -> None:
-        """A checker registered before the plugin fails to import is not duplicated."""
-
-        def register(linter: PyLinter) -> None:
-            linter.register_checker(WhileChecker(linter))
-            raise ModuleNotFoundError("missing_dependency")
-
-        linter = PyLinter(reporter=Reporter())
-        linter.load_default_plugins()
-        with patch(
-            "astroid.modutils.load_module_from_name",
-            return_value=SimpleNamespace(register=register),
-        ):
-            linter.load_plugin_modules(["half_installed_plugin"])
-            with patch(
-                "pylint.config.config_file_parser._ConfigurationFileParser.parse_config_file",
-                return_value=({}, []),
-            ):
-                _config_initialization(linter, [])
-            assert len(linter._registered_dynamic_plugin_checkers) == 1
-
-            worker_initialize(linter=dill.dumps(linter))
-        worker_linter = pylint.lint.parallel._worker_linter
-        assert isinstance(worker_linter, PyLinter)
-        assert len(worker_linter._checkers["while_used"]) == 1
-
-    def test_worker_check_single_file_command_line_plugin_message_once(
-        self, tmp_path: Path
-    ) -> None:
-        """A message from a ``--load-plugins`` checker is emitted once by a worker."""
-        module = tmp_path / "loop.py"
-        module.write_text("while True:\n    pass\n", encoding="utf-8")
-        linter = PyLinter(reporter=Reporter())
-        linter.load_default_plugins()
-        linter.load_plugin_modules(["pylint.extensions.while_used"])
-        with patch(
-            "pylint.config.config_file_parser._ConfigurationFileParser.parse_config_file",
-            return_value=({}, []),
-        ):
-            _config_initialization(linter, ["--disable=all", "--enable=while-used"])
-
-        worker_initialize(linter=dill.dumps(linter))
-        msgs = worker_check_single_file(FileItem("loop", str(module), "loop"))[4]
-        assert [msg.symbol for msg in msgs] == ["while-used"]
+        with multiprocessing.Pool(
+            2, initializer=worker_initialize, initargs=[dill.dumps(linter)]
+        ) as pool:
+            pool.imap_unordered(print, [1, 2])
 
     def test_worker_check_single_file_uninitialised(self) -> None:
         pylint.lint.parallel._worker_linter = None
         with pytest.raises(  # Objects that do not match the linter interface will fail
-            RuntimeError, match="Worker linter not yet initialised"
+            Exception, match="Worker linter not yet initialised"
         ):
             worker_check_single_file(_gen_file_data())
 
@@ -395,29 +230,6 @@ class TestCheckParallelFramework:
         assert stats.refactor == 0
         assert stats.statement == 18
         assert stats.warning == 0
-
-    def test_linter_with_unpickleable_plugins_is_pickleable(self) -> None:
-        """The linter needs to be pickle-able in order to be passed between workers."""
-        linter = PyLinter(reporter=Reporter())
-        # We load an extension that we know is not pickle-safe
-        linter.load_plugin_modules(["pylint.extensions.overlapping_exceptions"])
-        try:
-            dill.dumps(linter)
-            # TODO: 4.0: Fix this test by raising this assertion again
-            # raise AssertionError(
-            #     "Plugins loaded were pickle-safe! This test needs altering"
-            # )
-        except (KeyError, TypeError, PickleError, NotImplementedError):
-            pass
-
-        # And expect this call to make it pickle-able
-        linter.load_plugin_configuration()
-        try:
-            dill.dumps(linter)
-        except KeyError as exc:
-            raise AssertionError(
-                "Cannot pickle linter when using non-pickleable plugin"
-            ) from exc
 
     def test_worker_check_sequential_checker(self) -> None:
         """Same as test_worker_check_single_file_no_checkers with SequentialTestChecker."""
@@ -488,6 +300,7 @@ class TestCheckParallel:
             linter,
             jobs=1,
             files=iter(single_file_container),
+            arguments=["--enable", "R9999"],
         )
         assert len(linter.get_checkers()) == 2, (
             "We should only have the 'main' and 'sequential-checker' "
@@ -516,7 +329,6 @@ class TestCheckParallel:
         # now run the regular mode of checking files and check that, in this proc, we
         # collect the right data
         filepath = [single_file_container[0][1]]  # get the filepath element
-        linter.stats = LinterStats()
         linter.check(filepath)
         assert {
             "input.similar1": {  # module is the only change from previous
@@ -554,9 +366,7 @@ class TestCheckParallel:
         # Invoke the lint process in a multi-process way, although we only specify one
         # job.
         check_parallel(
-            linter,
-            jobs=1,
-            files=iter(single_file_container),
+            linter, jobs=1, files=iter(single_file_container), arguments=None
         )
 
         assert {
@@ -601,9 +411,7 @@ class TestCheckParallel:
             (10, 2, 3),
         ],
     )
-    def test_compare_workers_to_single_proc(
-        self, num_files: int, num_jobs: int, num_checkers: int
-    ) -> None:
+    def test_compare_workers_to_single_proc(self, num_files, num_jobs, num_checkers):
         """Compares the 3 key parameters for check_parallel() produces the same results.
 
         The intent here is to ensure that the check_parallel() operates on each file,
@@ -613,11 +421,14 @@ class TestCheckParallel:
         This test becomes more important if we want to change how we parameterize the
         checkers, for example if we aim to batch the files across jobs.
         """
+
         # define the stats we expect to get back from the runs, these should only vary
         # with the number of files.
         expected_stats = LinterStats(
             by_module={
-                f"--test-file_data-name-{idx}--": ModuleStats(
+                # pylint: disable-next=consider-using-f-string
+                "--test-file_data-name-%d--"
+                % idx: ModuleStats(
                     convention=0,
                     error=0,
                     fatal=0,
@@ -640,8 +451,6 @@ class TestCheckParallel:
 
         file_infos = _gen_file_datas(num_files)
 
-        progress_reporter = ProgressReporter(is_verbose=False)
-
         # Loop for single-proc and mult-proc, so we can ensure the same linter-config
         for do_single_proc in range(2):
             linter = PyLinter(reporter=Reporter())
@@ -658,14 +467,8 @@ class TestCheckParallel:
                 # establish the baseline
                 assert (
                     linter.config.jobs == 1
-                ), "jobs>1 are ignored when calling _lint_files"
-                ast_mapping = linter._get_asts(
-                    iter(file_infos), None, progress_reporter
-                )
-                with linter._astroid_module_checker() as check_astroid_module:
-                    linter._lint_files(
-                        ast_mapping, check_astroid_module, progress_reporter
-                    )
+                ), "jobs>1 are ignored when calling _check_files"
+                linter._check_files(linter.get_ast, file_infos)
                 assert linter.msg_status == 0, "We should not fail the lint"
                 stats_single_proc = linter.stats
             else:
@@ -673,6 +476,7 @@ class TestCheckParallel:
                     linter,
                     jobs=num_jobs,
                     files=file_infos,
+                    arguments=None,
                 )
                 stats_check_parallel = linter.stats
                 assert linter.msg_status == 0, "We should not fail the lint"
@@ -702,13 +506,14 @@ class TestCheckParallel:
             (10, 2, 3),
         ],
     )
-    def test_map_reduce(self, num_files: int, num_jobs: int, num_checkers: int) -> None:
+    def test_map_reduce(self, num_files, num_jobs, num_checkers):
         """Compares the 3 key parameters for check_parallel() produces the same results.
 
         The intent here is to validate the reduce step: no stats should be lost.
 
-        Checks regression of https://github.com/pylint-dev/pylint/issues/4118
+        Checks regression of https://github.com/PyCQA/pylint/issues/4118
         """
+
         # define the stats we expect to get back from the runs, these should only vary
         # with the number of files.
         file_infos = _gen_file_datas(num_files)
@@ -725,173 +530,21 @@ class TestCheckParallel:
             if num_checkers > 2:
                 linter.register_checker(ThirdParallelTestChecker(linter))
 
-            progress_reporter = ProgressReporter(is_verbose=False)
-
             if do_single_proc:
                 # establish the baseline
                 assert (
                     linter.config.jobs == 1
-                ), "jobs>1 are ignored when calling _lint_files"
-                ast_mapping = linter._get_asts(
-                    iter(file_infos), None, progress_reporter
-                )
-                with linter._astroid_module_checker() as check_astroid_module:
-                    linter._lint_files(
-                        ast_mapping, check_astroid_module, progress_reporter
-                    )
+                ), "jobs>1 are ignored when calling _check_files"
+                linter._check_files(linter.get_ast, file_infos)
                 stats_single_proc = linter.stats
             else:
                 check_parallel(
                     linter,
                     jobs=num_jobs,
                     files=file_infos,
+                    arguments=None,
                 )
                 stats_check_parallel = linter.stats
-        # pylint: disable=possibly-used-before-assignment
         assert str(stats_single_proc.by_msg) == str(
             stats_check_parallel.by_msg
         ), "Single-proc and check_parallel() should return the same thing"
-
-    @pytest.mark.timeout(5)
-    def test_no_deadlock_due_to_initializer_error(self) -> None:
-        """Tests that an error in the initializer for the parallel jobs doesn't
-        lead to a deadlock.
-        """
-        linter = PyLinter(reporter=Reporter())
-
-        linter.register_checker(SequentialTestChecker(linter))
-
-        # Create a dummy file, the actual contents of which will be ignored by the
-        # register test checkers, but it will trigger at least a single-job to be run.
-        single_file_container = _gen_file_datas(count=1)
-
-        # The error in the initializer should trigger a BrokenProcessPool exception
-        with pytest.raises(BrokenProcessPool):
-            check_parallel(
-                linter,
-                jobs=1,
-                files=iter(single_file_container),
-                # This will trigger an exception in the initializer for the parallel jobs
-                # because arguments has to be an Iterable.
-                extra_packages_paths=1,  # type: ignore[arg-type]
-            )
-
-    @pytest.mark.needs_two_cores
-    def test_cyclic_import_parallel(self) -> None:
-        tests_dir = Path("tests")
-        package_path = Path("input") / "func_w0401_package"
-        linter = PyLinter(reporter=Reporter())
-        linter.register_checker(ImportsChecker(linter))
-
-        with _test_cwd(tests_dir):
-            check_parallel(
-                linter,
-                jobs=2,
-                files=[
-                    FileItem(
-                        name="input.func_w0401_package.all_the_things",
-                        filepath=str(package_path / "all_the_things.py"),
-                        modpath="input.func_w0401_package",
-                    ),
-                    FileItem(
-                        name="input.func_w0401_package.thing2",
-                        filepath=str(package_path / "thing2.py"),
-                        modpath="input.func_w0401_package",
-                    ),
-                ],
-            )
-
-        assert "cyclic-import" in linter.stats.by_msg
-
-    @pytest.mark.needs_two_cores
-    @patch("pylint.checkers.imports.ImportsChecker.close")
-    def test_cyclic_import_parallel_disabled_globally(self, mock: MagicMock) -> None:
-        tests_dir = Path("tests")
-        package_path = Path("input") / "func_w0401_package"
-        linter = PyLinter(reporter=Reporter())
-        linter.register_checker(ImportsChecker(linter))
-        linter.disable("cyclic-import")
-
-        with _test_cwd(tests_dir):
-            check_parallel(
-                linter,
-                jobs=2,
-                files=[
-                    FileItem(
-                        name="input.func_w0401_package.all_the_things",
-                        filepath=str(package_path / "all_the_things.py"),
-                        modpath="input.func_w0401_package",
-                    ),
-                    FileItem(
-                        name="input.func_w0401_package.thing2",
-                        filepath=str(package_path / "thing2.py"),
-                        modpath="input.func_w0401_package",
-                    ),
-                ],
-            )
-
-        mock.assert_not_called()
-        assert "cyclic-import" not in linter.stats.by_msg
-
-    @pytest.mark.needs_two_cores
-    def test_cyclic_import_parallel_disabled_locally(self) -> None:
-        tests_dir = Path("tests")
-        package_path = Path("input") / "func_noerror_cycle"
-        linter = PyLinter(reporter=Reporter())
-        linter.register_checker(ImportsChecker(linter))
-
-        with _test_cwd(tests_dir):
-            check_parallel(
-                linter,
-                jobs=2,
-                files=[
-                    FileItem(
-                        name="input.func_noerror_cycle.a",
-                        filepath=str(package_path / "a.py"),
-                        modpath="input.func_noerror_cycle",
-                    ),
-                    FileItem(
-                        name="input.func_noerror_cycle.b",
-                        filepath=str(package_path / "b.py"),
-                        modpath="input.func_noerror_cycle",
-                    ),
-                ],
-            )
-
-        assert "cyclic-import" not in linter.stats.by_msg
-
-    @pytest.mark.needs_two_cores
-    def test_parallel_message_stats_are_not_inflated(self) -> None:
-        """The final message report stats must match emitted diagnostics.
-
-        Each worker can process more than one file. The stats returned for a
-        worker invocation must therefore be per-file stats, not cumulative
-        worker-process stats, otherwise merge_stats() counts messages repeatedly.
-        """
-        num_files = 10
-        linter = PyLinter(reporter=Reporter())
-        linter.register_checker(MessageEmittingSequentialTestChecker(linter))
-
-        check_parallel(linter, jobs=2, files=_gen_file_datas(num_files))
-
-        assert len(linter.reporter.messages) == num_files
-        assert linter.stats.by_msg == {
-            "message-emitting-sequential-test-check": num_files
-        }
-
-
-class MessageEmittingSequentialTestChecker(BaseRawFileChecker):
-    """A sequential checker that emits one message per processed module."""
-
-    name = "message-emitting-sequential-checker"
-    msgs = {
-        "R9998": (
-            "Test",
-            "message-emitting-sequential-test-check",
-            "Some helpful text.",
-        )
-    }
-
-    def process_module(self, node: nodes.Module) -> None:
-        """Emit exactly one message per checked module."""
-        self.add_message("R9998")

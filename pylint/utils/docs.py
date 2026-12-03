@@ -1,12 +1,13 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 """Various helper functions to create the docs of a linter object."""
 
 from __future__ import annotations
 
 import sys
+import warnings
 from typing import TYPE_CHECKING, Any, TextIO
 
 from pylint.constants import MAIN_CHECKER_NAME
@@ -24,16 +25,20 @@ def _get_checkers_infos(linter: PyLinter) -> dict[str, dict[str, Any]]:
         if name != MAIN_CHECKER_NAME:
             try:
                 by_checker[name]["checker"] = checker
-                by_checker[name]["options"] += checker._options_and_values()
+                with warnings.catch_warnings():
+                    warnings.filterwarnings("ignore", category=DeprecationWarning)
+                    by_checker[name]["options"] += checker.options_and_values()
                 by_checker[name]["msgs"].update(checker.msgs)
                 by_checker[name]["reports"] += checker.reports
             except KeyError:
-                by_checker[name] = {
-                    "checker": checker,
-                    "options": list(checker._options_and_values()),
-                    "msgs": dict(checker.msgs),
-                    "reports": list(checker.reports),
-                }
+                with warnings.catch_warnings():
+                    warnings.filterwarnings("ignore", category=DeprecationWarning)
+                    by_checker[name] = {
+                        "checker": checker,
+                        "options": list(checker.options_and_values()),
+                        "msgs": dict(checker.msgs),
+                        "reports": list(checker.reports),
+                    }
     return by_checker
 
 
@@ -46,14 +51,16 @@ Pylint provides global options and switches.
 """
     for checker in linter.get_checkers():
         if checker.name == MAIN_CHECKER_NAME and checker.options:
-            for section, options in checker._options_by_section():
-                if section is None:
-                    title = "General options"
-                else:
-                    title = f"{section.capitalize()} options"
-                result += get_rst_title(title, "~")
-                assert isinstance(options, list)
-                result += f"{get_rst_section(None, options)}\n"
+            with warnings.catch_warnings():
+                warnings.filterwarnings("ignore", category=DeprecationWarning)
+                for section, options in checker.options_by_section():
+                    if section is None:
+                        title = "General options"
+                    else:
+                        title = f"{section.capitalize()} options"
+                    result += get_rst_title(title, "~")
+                    assert isinstance(options, list)
+                    result += f"{get_rst_section(None, options)}\n"
     return result
 
 

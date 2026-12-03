@@ -1,4 +1,4 @@
-# pylint: disable=useless-return, condition-evals-to-constant, invalid-name
+# pylint: disable=useless-return, useless-object-inheritance, condition-evals-to-constant
 """check assignment to function call where the function doesn't return
 
     'E1111': ('Assigning to function call which doesn\'t return',
@@ -9,6 +9,7 @@
               inferred function returns nothing but None.'),
 
 """
+from __future__ import generators, print_function
 
 def func_no_return():
     """function without return"""
@@ -32,12 +33,7 @@ def func_implicit_return_none():
 A = func_implicit_return_none()  # [assignment-from-none]
 
 lst = [3, 2]
-A = lst.sort()  # [assignment-from-no-return]
-B = lst.reverse()  # [assignment-from-no-return]
-my_dict = {3: 2}
-B = my_dict.update({2: 1})  # [assignment-from-no-return]
-my_set = set()
-C = my_set.symmetric_difference_update([6])  # [assignment-from-no-return]
+A = lst.sort()  # [assignment-from-none]
 
 def func_return_none_and_smth():
     """function returning none and something else"""
@@ -54,7 +50,7 @@ def generator():
 
 A = generator()
 
-class Abstract:
+class Abstract(object):
     """bla bla"""
 
     def abstract_method(self):

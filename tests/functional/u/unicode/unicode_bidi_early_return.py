@@ -4,7 +4,7 @@ Taken from https://github.com/nickboucher/trojan-source/tree/main/Python
 """
 # pylint: disable=unreachable
 
-BANK = {"alice": 100}
+bank = {"alice": 100}
 
 # +4: [bidirectional-unicode]
 
@@ -12,7 +12,7 @@ BANK = {"alice": 100}
 def subtract_funds(account: str, amount: int):
     """Subtract funds from bank account then ⁧"""
     return
-    BANK[account] -= amount
+    bank[account] -= amount
     return
 
 

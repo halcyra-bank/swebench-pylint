@@ -1,6 +1,6 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 """Pylint plugin for checking in Sphinx, Google, or Numpy style docstrings."""
 
@@ -9,13 +9,13 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+import astroid
 from astroid import nodes
 
 from pylint.checkers import BaseChecker
 from pylint.checkers import utils as checker_utils
 from pylint.extensions import _check_docs_utils as utils
 from pylint.extensions._check_docs_utils import Docstring
-from pylint.interfaces import HIGH
 
 if TYPE_CHECKING:
     from pylint.lint import PyLinter
@@ -45,7 +45,7 @@ class DocstringParameterChecker(BaseChecker):
     name = "parameter_documentation"
     msgs = {
         "W9005": (
-            '"%s" has constructor parameters documented in class and %s',
+            '"%s" has constructor parameters documented in class and __init__',
             "multiple-constructor-doc",
             "Please remove parameter declarations in the class or constructor.",
         ),
@@ -195,13 +195,9 @@ class DocstringParameterChecker(BaseChecker):
         :param node: Node for a function or method definition in the AST
         :type node: :class:`astroid.scoped_nodes.Function`
         """
-        if checker_utils.is_overload_stub(node):
-            return
-
         node_doc = utils.docstringify(
             node.doc_node, self.linter.config.default_docstring_type
         )
-        self.check_constructor_params_are_not_documented_twice(node, node_doc)
 
         # skip functions that match the 'no-docstring-rgx' config option
         no_docstring_rgx = self.linter.config.no_docstring_rgx
@@ -209,7 +205,9 @@ class DocstringParameterChecker(BaseChecker):
             return
 
         # skip functions smaller than 'docstring-min-length'
-        if self._is_shorter_than_min_length(node):
+        lines = checker_utils.get_node_last_lineno(node) - node.lineno
+        max_lines = self.linter.config.docstring_min_length
+        if max_lines > -1 and lines < max_lines:
             return
 
         self.check_functiondef_params(node, node_doc)
@@ -228,6 +226,7 @@ class DocstringParameterChecker(BaseChecker):
                 class_doc = utils.docstringify(
                     class_node.doc_node, self.linter.config.default_docstring_type
                 )
+                self.check_single_constructor_params(class_doc, node_doc, class_node)
 
                 # __init__ or class docstrings can have no parameters documented
                 # as long as the other documents them.
@@ -250,32 +249,17 @@ class DocstringParameterChecker(BaseChecker):
             node_doc, node.args, node, node_allow_no_param
         )
 
-    def check_constructor_params_are_not_documented_twice(
-        self, node: nodes.FunctionDef, node_doc: Docstring
-    ) -> None:
-        if node.name not in self.constructor_names:
-            return
-
-        class_node = checker_utils.node_frame_class(node)
-        if class_node is None:
-            return
-
-        class_doc = utils.docstringify(
-            class_node.doc_node, self.linter.config.default_docstring_type
-        )
-        self.check_single_constructor_params(class_doc, node_doc, class_node, node.name)
-
     def check_functiondef_returns(
         self, node: nodes.FunctionDef, node_doc: Docstring
     ) -> None:
         if (not node_doc.supports_yields and node.is_generator()) or node.is_abstract():
             return
 
-        return_nodes = node.nodes_of_class(nodes.Return)
+        return_nodes = node.nodes_of_class(astroid.Return)
         if (node_doc.has_returns() or node_doc.has_rtype()) and not any(
             utils.returns_something(ret_node) for ret_node in return_nodes
         ):
-            self.add_message("redundant-returns-doc", node=node, confidence=HIGH)
+            self.add_message("redundant-returns-doc", node=node)
 
     def check_functiondef_yields(
         self, node: nodes.FunctionDef, node_doc: Docstring
@@ -289,17 +273,8 @@ class DocstringParameterChecker(BaseChecker):
             self.add_message("redundant-yields-doc", node=node)
 
     def visit_raise(self, node: nodes.Raise) -> None:
-        func_node = node.frame()
-        if not isinstance(func_node, nodes.FunctionDef):
-            return
-
-        # skip functions smaller than 'docstring-min-length'
-        if self._is_shorter_than_min_length(node):
-            return
-
-        # skip functions that match the 'no-docstring-rgx' config option
-        no_docstring_rgx = self.linter.config.no_docstring_rgx
-        if no_docstring_rgx and re.match(no_docstring_rgx, func_node.name):
+        func_node = node.frame(future=True)
+        if not isinstance(func_node, astroid.FunctionDef):
             return
 
         expected_excs = utils.possible_exc_types(node)
@@ -317,14 +292,10 @@ class DocstringParameterChecker(BaseChecker):
         doc = utils.docstringify(
             func_node.doc_node, self.linter.config.default_docstring_type
         )
-
-        if self.linter.config.accept_no_raise_doc and not doc.exceptions():
-            return
-
         if not doc.matching_sections():
             if doc.doc:
                 missing = {exc.name for exc in expected_excs}
-                self._add_raise_message(missing, func_node)
+                self._handle_no_raise_doc(missing, func_node)
             return
 
         found_excs_full_names = doc.exceptions()
@@ -336,9 +307,6 @@ class DocstringParameterChecker(BaseChecker):
         for expected in expected_excs:
             for found_exc in found_excs_class_names:
                 if found_exc == expected.name:
-                    break
-                if found_exc == "error" and expected.name == "PatternError":
-                    # Python 3.13: re.error aliases re.PatternError
                     break
                 if any(found_exc == ancestor.name for ancestor in expected.ancestors()):
                     break
@@ -354,11 +322,8 @@ class DocstringParameterChecker(BaseChecker):
         if self.linter.config.accept_no_return_doc:
             return
 
-        func_node: nodes.FunctionDef = node.frame()
-
-        # skip functions that match the 'no-docstring-rgx' config option
-        no_docstring_rgx = self.linter.config.no_docstring_rgx
-        if no_docstring_rgx and re.match(no_docstring_rgx, func_node.name):
+        func_node = node.frame(future=True)
+        if not isinstance(func_node, astroid.FunctionDef):
             return
 
         doc = utils.docstringify(
@@ -368,27 +333,20 @@ class DocstringParameterChecker(BaseChecker):
         is_property = checker_utils.decorated_with_property(func_node)
 
         if not (doc.has_returns() or (doc.has_property_returns() and is_property)):
-            self.add_message("missing-return-doc", node=func_node, confidence=HIGH)
+            self.add_message("missing-return-doc", node=func_node)
 
-        if func_node.returns or func_node.type_comment_returns:
+        if func_node.returns:
             return
 
         if not (doc.has_rtype() or (doc.has_property_type() and is_property)):
-            self.add_message("missing-return-type-doc", node=func_node, confidence=HIGH)
+            self.add_message("missing-return-type-doc", node=func_node)
 
     def visit_yield(self, node: nodes.Yield | nodes.YieldFrom) -> None:
         if self.linter.config.accept_no_yields_doc:
             return
 
-        # skip functions smaller than 'docstring-min-length'
-        if self._is_shorter_than_min_length(node):
-            return
-
-        func_node: nodes.FunctionDef = node.frame()
-
-        # skip functions that match the 'no-docstring-rgx' config option
-        no_docstring_rgx = self.linter.config.no_docstring_rgx
-        if no_docstring_rgx and re.match(no_docstring_rgx, func_node.name):
+        func_node = node.frame(future=True)
+        if not isinstance(func_node, astroid.FunctionDef):
             return
 
         doc = utils.docstringify(
@@ -403,12 +361,10 @@ class DocstringParameterChecker(BaseChecker):
             doc_has_yields_type = doc.has_rtype()
 
         if not doc_has_yields:
-            self.add_message("missing-yield-doc", node=func_node, confidence=HIGH)
+            self.add_message("missing-yield-doc", node=func_node)
 
-        if not (
-            doc_has_yields_type or func_node.returns or func_node.type_comment_returns
-        ):
-            self.add_message("missing-yield-type-doc", node=func_node, confidence=HIGH)
+        if not (doc_has_yields_type or func_node.returns):
+            self.add_message("missing-yield-type-doc", node=func_node)
 
     visit_yieldfrom = visit_yield
 
@@ -449,7 +405,6 @@ class DocstringParameterChecker(BaseChecker):
                 message_id,
                 args=(", ".join(sorted(missing_argument_names)),),
                 node=warning_node,
-                confidence=HIGH,
             )
 
     def _compare_different_args(
@@ -492,10 +447,9 @@ class DocstringParameterChecker(BaseChecker):
                 message_id,
                 args=(", ".join(sorted(differing_argument_names)),),
                 node=warning_node,
-                confidence=HIGH,
             )
 
-    def _compare_ignored_args(  # pylint: disable=useless-param-doc
+    def _compare_ignored_args(
         self,
         found_argument_names: set[str],
         message_id: str,
@@ -506,8 +460,11 @@ class DocstringParameterChecker(BaseChecker):
         generate a message if there are ignored arguments found.
 
         :param found_argument_names: argument names found in the docstring
+
         :param message_id: pylint message id
+
         :param ignored_argument_names: Expected argument names
+
         :param warning_node: The node to be analyzed
         """
         existing_ignored_argument_names = ignored_argument_names & found_argument_names
@@ -517,14 +474,13 @@ class DocstringParameterChecker(BaseChecker):
                 message_id,
                 args=(", ".join(sorted(existing_ignored_argument_names)),),
                 node=warning_node,
-                confidence=HIGH,
             )
 
     def check_arguments_in_docstring(
         self,
         doc: Docstring,
-        arguments_node: nodes.Arguments,
-        warning_node: nodes.NodeNG,
+        arguments_node: astroid.Arguments,
+        warning_node: astroid.NodeNG,
         accept_no_param_doc: bool | None = None,
     ) -> None:
         """Check that all parameters are consistent with the parameters mentioned
@@ -548,10 +504,10 @@ class DocstringParameterChecker(BaseChecker):
 
         :param arguments_node: Arguments node for the function, method or
             class constructor.
-        :type arguments_node: :class:`astroid.nodes.Arguments`
+        :type arguments_node: :class:`astroid.scoped_nodes.Arguments`
 
         :param warning_node: The node to assign the warnings to
-        :type warning_node: :class:`astroid.nodes.NodeNG`
+        :type warning_node: :class:`astroid.scoped_nodes.Node`
 
         :param accept_no_param_doc: Whether to allow no parameters to be
             documented. If None then this value is read from the configuration.
@@ -568,9 +524,8 @@ class DocstringParameterChecker(BaseChecker):
 
         # Collect the function arguments.
         expected_argument_names = {arg.name for arg in arguments_node.args}
-        expected_argument_names.update(
-            a.name for a in arguments_node.posonlyargs + arguments_node.kwonlyargs
-        )
+        expected_argument_names.update(arg.name for arg in arguments_node.kwonlyargs)
+        expected_argument_names.update(arg.name for arg in arguments_node.posonlyargs)
         not_needed_type_in_docstring = self.not_needed_param_in_docstring.copy()
 
         expected_but_ignored_argument_names = set()
@@ -593,7 +548,7 @@ class DocstringParameterChecker(BaseChecker):
         if not params_with_doc and not params_with_type and accept_no_param_doc:
             tolerate_missing_params = True
 
-        # This is before the update of params_with_type because this must check only
+        # This is before the update of param_with_type because this must check only
         # the type documented in a docstring, not the one using pep484
         # See #4117 and #4593
         self._compare_ignored_args(
@@ -602,7 +557,15 @@ class DocstringParameterChecker(BaseChecker):
             expected_but_ignored_argument_names,
             warning_node,
         )
-        params_with_type |= utils.args_with_annotation(arguments_node)
+        for index, arg_name in enumerate(arguments_node.args):
+            if arguments_node.annotations[index]:
+                params_with_type.add(arg_name.name)
+        for index, arg_name in enumerate(arguments_node.kwonlyargs):
+            if arguments_node.kwonlyargs_annotations[index]:
+                params_with_type.add(arg_name.name)
+        for index, arg_name in enumerate(arguments_node.posonlyargs):
+            if arguments_node.posonlyargs_annotations[index]:
+                params_with_type.add(arg_name.name)
 
         if not tolerate_missing_params:
             missing_param_doc = (expected_argument_names - params_with_doc) - (
@@ -619,7 +582,6 @@ class DocstringParameterChecker(BaseChecker):
                     "missing-any-param-doc",
                     args=(warning_node.name,),
                     node=warning_node,
-                    confidence=HIGH,
                 )
             else:
                 self._compare_missing_args(
@@ -660,53 +622,40 @@ class DocstringParameterChecker(BaseChecker):
         )
 
     def check_single_constructor_params(
-        self,
-        class_doc: Docstring,
-        init_doc: Docstring,
-        class_node: nodes.ClassDef,
-        constructor_name: str,
+        self, class_doc: Docstring, init_doc: Docstring, class_node: nodes.ClassDef
     ) -> None:
         if class_doc.has_params() and init_doc.has_params():
             self.add_message(
-                "multiple-constructor-doc",
-                args=(class_node.name, constructor_name),
-                node=class_node,
-                confidence=HIGH,
+                "multiple-constructor-doc", args=(class_node.name,), node=class_node
             )
 
+    def _handle_no_raise_doc(self, excs: set[str], node: nodes.FunctionDef) -> None:
+        if self.linter.config.accept_no_raise_doc:
+            return
+
+        self._add_raise_message(excs, node)
+
     def _add_raise_message(
-        self, missing_exceptions: set[str], node: nodes.FunctionDef
+        self, missing_excs: set[str], node: nodes.FunctionDef
     ) -> None:
         """Adds a message on :param:`node` for the missing exception type.
 
-        :param missing_exceptions: A list of missing exception types.
-        :param node: The node to show the message on.
+        :param missing_excs: A list of missing exception types.
+
+        :param node: The node show the message on.
         """
         if node.is_abstract():
-            missing_exceptions.discard("NotImplementedError")
-        if missing_exceptions:
-            self.add_message(
-                "missing-raises-doc",
-                args=(", ".join(sorted(missing_exceptions)),),
-                node=node,
-                confidence=HIGH,
-            )
+            try:
+                missing_excs.remove("NotImplementedError")
+            except KeyError:
+                pass
 
-    def _is_shorter_than_min_length(self, node: nodes.FunctionDef) -> bool:
-        """Returns true on functions smaller than 'docstring-min-length'.
+        if not missing_excs:
+            return
 
-        :param node: Node for a function or method definition in the AST
-        :type node: :class:`astroid.nodes.FunctionDef`
-
-        :rtype: bool
-        """
-        node_line_count = checker_utils.get_node_last_lineno(node) - node.lineno
-        min_lines = self.linter.config.docstring_min_length
-        result = -1 < node_line_count < min_lines
-        assert isinstance(
-            result, bool
-        ), "Result of int comparison should have been a boolean"
-        return result
+        self.add_message(
+            "missing-raises-doc", args=(", ".join(sorted(missing_excs)),), node=node
+        )
 
 
 def register(linter: PyLinter) -> None:

@@ -1,3 +1,1 @@
-class Meta(type):
-    def func(cls):
-        pass
+# This is a placeholder for correct code for this message.

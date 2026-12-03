@@ -1,2 +1,1 @@
-The actual replacement needs to be studied on a case by case basis
-by reading the deprecation warning or the release notes.
+You can help us make the doc better `by contributing <https://github.com/PyCQA/pylint/issues/5953>`_ !

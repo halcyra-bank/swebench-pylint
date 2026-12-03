@@ -1,13 +1,13 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 """Docstring checker from the basic checker."""
 
 from __future__ import annotations
 
 import re
-from typing import Literal
+import sys
 
 import astroid
 from astroid import nodes
@@ -20,6 +20,11 @@ from pylint.checkers.utils import (
     is_property_deleter,
     is_property_setter,
 )
+
+if sys.version_info >= (3, 8):
+    from typing import Literal
+else:
+    from typing_extensions import Literal
 
 # do not require a doc string on private/system methods
 NO_REQUIRED_DOC_RGX = re.compile("^_")
@@ -35,9 +40,11 @@ def _infer_dunder_doc_attribute(
         return None
 
     docstring = utils.safe_infer(docstring)
-    if isinstance(docstring, nodes.Const):
-        return str(docstring.value)
-    return None
+    if not docstring:
+        return None
+    if not isinstance(docstring, nodes.Const):
+        return None
+    return str(docstring.value)
 
 
 class DocStringChecker(_BasicChecker):
@@ -101,16 +108,16 @@ class DocStringChecker(_BasicChecker):
     def open(self) -> None:
         self.linter.stats.reset_undocumented()
 
-    @utils.only_required_for_messages("missing-module-docstring", "empty-docstring")
+    @utils.only_required_for_messages("missing-docstring", "empty-docstring")
     def visit_module(self, node: nodes.Module) -> None:
         self._check_docstring("module", node)
 
-    @utils.only_required_for_messages("missing-class-docstring", "empty-docstring")
+    @utils.only_required_for_messages("missing-docstring", "empty-docstring")
     def visit_classdef(self, node: nodes.ClassDef) -> None:
         if self.linter.config.no_docstring_rgx.match(node.name) is None:
             self._check_docstring("class", node)
 
-    @utils.only_required_for_messages("missing-function-docstring", "empty-docstring")
+    @utils.only_required_for_messages("missing-docstring", "empty-docstring")
     def visit_functiondef(self, node: nodes.FunctionDef) -> None:
         if self.linter.config.no_docstring_rgx.match(node.name) is None:
             ftype = "method" if node.is_method() else "function"
@@ -121,15 +128,15 @@ class DocStringChecker(_BasicChecker):
             ):
                 return
 
-            if isinstance(node.parent.frame(), nodes.ClassDef):
+            if isinstance(node.parent.frame(future=True), nodes.ClassDef):
                 overridden = False
                 confidence = (
                     interfaces.INFERENCE
-                    if utils.has_known_bases(node.parent.frame())
+                    if utils.has_known_bases(node.parent.frame(future=True))
                     else interfaces.INFERENCE_FAILURE
                 )
                 # check if node is from a method overridden by its ancestor
-                for ancestor in node.parent.frame().ancestors():
+                for ancestor in node.parent.frame(future=True).ancestors():
                     if ancestor.qname() == "builtins.object":
                         continue
                     if node.name in ancestor and isinstance(
@@ -140,7 +147,7 @@ class DocStringChecker(_BasicChecker):
                 self._check_docstring(
                     ftype, node, report_missing=not overridden, confidence=confidence  # type: ignore[arg-type]
                 )
-            elif isinstance(node.parent.frame(), nodes.Module):
+            elif isinstance(node.parent.frame(future=True), nodes.Module):
                 self._check_docstring(ftype, node)  # type: ignore[arg-type]
             else:
                 return
@@ -176,22 +183,25 @@ class DocStringChecker(_BasicChecker):
                 self.linter.stats.undocumented["klass"] += 1
             else:
                 self.linter.stats.undocumented[node_type] += 1
-            match node.body:
-                case [nodes.Expr(value=nodes.Call() as value), *_]:
-                    # Most likely a string with a format call. Let's see.
-                    match utils.safe_infer(value.func):
-                        case astroid.BoundMethod(
-                            bound=astroid.Instance(name="str" | "unicode" | "bytes")
-                        ):
-                            # Strings.
-                            return
-            match node_type:
-                case "module":
-                    message = "missing-module-docstring"
-                case "class":
-                    message = "missing-class-docstring"
-                case _:
-                    message = "missing-function-docstring"
+            if (
+                node.body
+                and isinstance(node.body[0], nodes.Expr)
+                and isinstance(node.body[0].value, nodes.Call)
+            ):
+                # Most likely a string with a format call. Let's see.
+                func = utils.safe_infer(node.body[0].value.func)
+                if isinstance(func, astroid.BoundMethod) and isinstance(
+                    func.bound, astroid.Instance
+                ):
+                    # Strings.
+                    if func.bound.name in {"str", "unicode", "bytes"}:
+                        return
+            if node_type == "module":
+                message = "missing-module-docstring"
+            elif node_type == "class":
+                message = "missing-class-docstring"
+            else:
+                message = "missing-function-docstring"
             self.add_message(message, node=node, confidence=confidence)
         elif not docstring.strip():
             if node_type == "class":

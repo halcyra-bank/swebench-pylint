@@ -1,12 +1,12 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 from __future__ import annotations
 
 import collections
 from collections.abc import MutableSequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, DefaultDict, List, Tuple
 
 from pylint.exceptions import EmptyReportError
 from pylint.reporters.ureports.nodes import Section
@@ -15,19 +15,15 @@ from pylint.utils import LinterStats
 
 if TYPE_CHECKING:
     from pylint.checkers import BaseChecker
+    from pylint.lint.pylinter import PyLinter
 
-ReportsDict = collections.defaultdict[
-    "BaseChecker", list[tuple[str, str, ReportsCallable]]
-]
+ReportsDict = DefaultDict["BaseChecker", List[Tuple[str, str, ReportsCallable]]]
 
 
 class ReportsHandlerMixIn:
     """A mix-in class containing all the reports and stats manipulation
     related methods for the main lint class.
     """
-
-    # Set by the class this is mixed into (PyLinter)
-    stats: LinterStats
 
     def __init__(self) -> None:
         self._reports: ReportsDict = collections.defaultdict(list)
@@ -50,11 +46,6 @@ class ReportsHandlerMixIn:
         reportid = reportid.upper()
         self._reports[checker].append((reportid, r_title, r_cb))
 
-    def deregister_reports(self, checker: BaseChecker) -> None:
-        """De-register all reports for a checker."""
-        for r_id, r_title, r_cb in checker.reports:
-            self._reports[checker].remove((r_id, r_title, r_cb))
-
     def enable_report(self, reportid: str) -> None:
         """Enable the report of the given id."""
         reportid = reportid.upper()
@@ -69,8 +60,8 @@ class ReportsHandlerMixIn:
         """Is the report associated to the given identifier enabled ?"""
         return self._reports_state.get(reportid, True)
 
-    def make_reports(
-        self,
+    def make_reports(  # type: ignore[misc] # ReportsHandlerMixIn is always mixed with PyLinter
+        self: PyLinter,
         stats: LinterStats,
         old_stats: LinterStats | None,
     ) -> Section:

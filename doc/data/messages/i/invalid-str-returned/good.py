@@ -1,5 +1,1 @@
-class CustomStr:
-    """__str__ returns <type 'str'>"""
-
-    def __str__(self):
-        return "oranges"
+# This is a placeholder for correct code for this message.

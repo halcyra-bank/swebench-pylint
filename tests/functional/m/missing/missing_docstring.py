@@ -1,5 +1,5 @@
 # [missing-module-docstring]
-# pylint: disable=too-few-public-methods
+# pylint: disable=too-few-public-methods, useless-object-inheritance
 
 def public_documented():
     """It has a docstring."""
@@ -14,11 +14,11 @@ def _private_documented():
     """It has a docstring."""
 
 
-class ClassDocumented:
+class ClassDocumented(object):
     """It has a docstring."""
 
 
-class ClassUndocumented: # [missing-class-docstring]
+class ClassUndocumented(object): # [missing-class-docstring]
     pass
 
 
@@ -35,7 +35,7 @@ def __mangled():
     pass
 
 
-class Property:
+class Property(object):
     """Don't warn about setters and deleters."""
 
     def __init__(self):
@@ -54,5 +54,5 @@ class Property:
         pass
 
 
-class DocumentedViaDunderDoc:
+class DocumentedViaDunderDoc(object):
     __doc__ = "This one"

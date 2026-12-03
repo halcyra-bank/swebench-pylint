@@ -1,6 +1,6 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 # pylint: disable=redefined-outer-name
 
@@ -20,7 +20,7 @@ from pylint.lint import PyLinter
 
 
 @pytest.fixture
-def dest(request: SubRequest) -> Iterator[str]:
+def dest(request: SubRequest) -> Iterator[Iterator | Iterator[str]]:
     dest = request.param
     yield dest
     try:
@@ -38,7 +38,9 @@ def test_dependencies_graph(dest: str) -> None:
     """DOC files are correctly generated, and the graphname is the basename."""
     imports._dependencies_graph(dest, {"labas": {"hoho", "yep"}, "hoho": {"yep"}})
     with open(dest, encoding="utf-8") as stream:
-        assert stream.read().strip() == """
+        assert (
+            stream.read().strip()
+            == """
 digraph "foo" {
 rankdir=LR
 charset="utf-8"
@@ -51,6 +53,7 @@ URL="." node[shape="box"]
 "yep" -> "labas" [];
 }
 """.strip()
+        )
 
 
 @pytest.mark.parametrize("filename", ["graph.png", "graph"])
@@ -71,7 +74,7 @@ def linter() -> PyLinter:
 
 
 @pytest.fixture
-def remove_files() -> Iterator[None]:
+def remove_files() -> Iterator:
     yield
     for fname in ("import.dot", "ext_import.dot", "int_import.dot"):
         try:

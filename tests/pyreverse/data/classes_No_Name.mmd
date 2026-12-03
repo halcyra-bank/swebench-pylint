@@ -18,12 +18,8 @@ classDiagram
     do_it(new_int: int) int
   }
   class Interface {
-    get_value()*
-    set_value(value)*
-  }
-  class NullablePatterns {
-    return_nullable_1()* int | None
-    return_nullable_2()* Optional[int]
+    get_value()
+    set_value(value)
   }
   class PropertyPatterns {
     prop1
@@ -39,6 +35,7 @@ classDiagram
     transform_value(value: int) int
   }
   Specialization --|> Ancestor
+  Ancestor ..|> Interface
   DoNothing --* Ancestor : cls_member
   DoNothing --* Specialization : relation
-  DoNothing2 --o Specialization : relation2
+  DoNothing2 --* Specialization : relation2

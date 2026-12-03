@@ -27,7 +27,7 @@ class C:
     import tokenize  # [import-outside-toplevel]
 
     def j(self):
-        import trace  # [import-outside-toplevel]
+        import turtle  # [import-outside-toplevel]
 
 
 def k(flag):

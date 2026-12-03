@@ -17,33 +17,33 @@ def test_find_google_attr_raises_exact_exc(self):
     """This is a google docstring.
 
     Raises:
-        calendar.IllegalMonthError: Sometimes
+        re.error: Sometimes
     """
-    import calendar
+    import re
 
-    raise calendar.IllegalMonthError(-1)
+    raise re.error("hi")
 
 
 def test_find_google_attr_raises_substr_exc(self):
     """This is a google docstring.
 
     Raises:
-        calendar.IllegalMonthError: Sometimes
+        re.error: Sometimes
     """
-    from calendar import IllegalMonthError
+    from re import error
 
-    raise IllegalMonthError(-1)
+    raise error("hi")
 
 
 def test_find_valid_missing_google_attr_raises(self):  # [missing-raises-doc]
     """This is a google docstring.
 
     Raises:
-        calendar.anothererror: Sometimes
+        re.anothererror: Sometimes
     """
-    from calendar import IllegalMonthError
+    from re import error
 
-    raise IllegalMonthError(-1)
+    raise error("hi")
 
 
 def test_find_invalid_missing_google_attr_raises(self):
@@ -190,12 +190,3 @@ class Foo:
         if True:  # [using-constant-test]
             raise AttributeError()
         raise RuntimeError()
-
-
-def test_google_raises_non_exception(self):
-    """This is a Google docstring.
-
-    Raises:
-        TypeError: Never, ``sum`` is a builtin function and not an exception.
-    """
-    raise sum  # [raising-bad-type]

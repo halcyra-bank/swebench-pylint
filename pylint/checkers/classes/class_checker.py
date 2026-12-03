@@ -1,22 +1,18 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 """Classes checker for Python code."""
 
 from __future__ import annotations
 
-from collections import defaultdict
-from collections.abc import Callable, Mapping, Sequence
-from functools import cached_property
+import collections
+import sys
 from itertools import chain, zip_longest
 from re import Pattern
-from typing import TYPE_CHECKING, Any, NamedTuple, TypeAlias
 
 import astroid
-import astroid.exceptions
-from astroid import bases, nodes, objects, util
-from astroid.typing import SuccessfulInferenceResult
+from astroid import bases, nodes
 
 from pylint.checkers import BaseChecker, utils
 from pylint.checkers.utils import (
@@ -30,34 +26,25 @@ from pylint.checkers.utils import (
     is_attr_protected,
     is_builtin_object,
     is_comprehension,
-    is_in_stub_file,
     is_iterable,
-    is_module_member,
-    is_overload_stub,
     is_property_setter,
     is_property_setter_or_deleter,
     node_frame_class,
     only_required_for_messages,
     safe_infer,
-    safe_mro,
-    safe_slots,
     unimplemented_abstract_methods,
+    uninferable_final_decorators,
 )
 from pylint.interfaces import HIGH, INFERENCE
 from pylint.typing import MessageDefinitionTuple
 
-if TYPE_CHECKING:
-    from pylint.lint.pylinter import PyLinter
-
-
-_AccessNodes: TypeAlias = nodes.Attribute | nodes.AssignAttr
+if sys.version_info >= (3, 8):
+    from functools import cached_property
+else:
+    from astroid.decorators import cachedproperty as cached_property
 
 INVALID_BASE_CLASSES = {"bool", "range", "slice", "memoryview"}
 BUILTIN_DECORATORS = {"builtins.property", "builtins.classmethod"}
-# Special methods that build or configure the class itself. A subclass routinely
-# takes different arguments there without breaking substitutability, because
-# callers name the concrete class instead of going through the base one.
-CONSTRUCTOR_METHODS = {"__new__", "__init__", "__init_subclass__", "__post_init__"}
 ASTROID_TYPE_COMPARATORS = {
     nodes.Const: lambda a, b: a.value == b.value,
     nodes.ClassDef: lambda a, b: a.qname == b.qname,
@@ -70,22 +57,15 @@ ASTROID_TYPE_COMPARATORS = {
 # Dealing with useless override detection, with regard
 # to parameters vs arguments
 
-
-class _CallSignature(NamedTuple):
-    args: list[str | None]
-    kws: dict[str | None, str | None]
-    starred_args: list[str]
-    starred_kws: list[str]
-
-
-class _ParameterSignature(NamedTuple):
-    args: list[str]
-    kwonlyargs: list[str]
-    varargs: str
-    kwargs: str
+_CallSignature = collections.namedtuple(
+    "_CallSignature", "args kws starred_args starred_kws"
+)
+_ParameterSignature = collections.namedtuple(
+    "_ParameterSignature", "args kwonlyargs varargs kwargs"
+)
 
 
-def _signature_from_call(call: nodes.Call) -> _CallSignature:
+def _signature_from_call(call):
     kws = {}
     args = []
     starred_kws = []
@@ -102,20 +82,19 @@ def _signature_from_call(call: nodes.Call) -> _CallSignature:
             kws[arg] = None
 
     for arg in call.args:
-        match arg:
-            case nodes.Starred(value=nodes.Name(name=name)):
-                # Positional variadic and a name, otherwise some transformation
-                # might have occurred.
-                starred_args.append(name)
-            case nodes.Name():
-                args.append(arg.name)
-            case _:
-                args.append(None)
+        if isinstance(arg, nodes.Starred) and isinstance(arg.value, nodes.Name):
+            # Positional variadic and a name, otherwise some transformation
+            # might have occurred.
+            starred_args.append(arg.value.name)
+        elif isinstance(arg, nodes.Name):
+            args.append(arg.name)
+        else:
+            args.append(None)
 
     return _CallSignature(args, kws, starred_args, starred_kws)
 
 
-def _signature_from_arguments(arguments: nodes.Arguments) -> _ParameterSignature:
+def _signature_from_arguments(arguments):
     kwarg = arguments.kwarg
     vararg = arguments.vararg
     args = [
@@ -127,9 +106,7 @@ def _signature_from_arguments(arguments: nodes.Arguments) -> _ParameterSignature
     return _ParameterSignature(args, kwonlyargs, vararg, kwarg)
 
 
-def _definition_equivalent_to_call(
-    definition: _ParameterSignature, call: _CallSignature
-) -> bool:
+def _definition_equivalent_to_call(definition, call):
     """Check if a definition signature is equivalent to a call."""
     if definition.kwargs:
         if definition.kwargs not in call.starred_kws:
@@ -141,7 +118,7 @@ def _definition_equivalent_to_call(
             return False
     elif call.starred_args:
         return False
-    if any(call.kws.get(kw) != kw for kw in definition.kwonlyargs):
+    if any(kw not in call.kws for kw in definition.kwonlyargs):
         return False
     if definition.args != call.args:
         return False
@@ -174,16 +151,16 @@ def _is_trivial_super_delegation(function: nodes.FunctionDef) -> bool:
         return False
 
     call = statement.value
-    match call := statement.value:
-        case nodes.Call(func=nodes.Attribute(expr=expr)):
-            pass
-        case _:
-            # Not a super() attribute access.
-            return False
+    if (
+        not isinstance(call, nodes.Call)
+        # Not a super() attribute access.
+        or not isinstance(call.func, nodes.Attribute)
+    ):
+        return False
 
     # Anything other than a super call is non-trivial.
-    super_call = safe_infer(expr)
-    if not isinstance(super_call, objects.Super):
+    super_call = safe_infer(call.func.expr)
+    if not isinstance(super_call, astroid.objects.Super):
         return False
 
     # The name should be the same.
@@ -193,10 +170,10 @@ def _is_trivial_super_delegation(function: nodes.FunctionDef) -> bool:
     # Should be a super call with the MRO pointer being the
     # current class and the type being the current instance.
     current_scope = function.parent.scope()
-    if not (
-        super_call.mro_pointer == current_scope
-        and isinstance(super_call.type, astroid.Instance)
-        and super_call.type.name == current_scope.name
+    if (
+        super_call.mro_pointer != current_scope
+        or not isinstance(super_call.type, astroid.Instance)
+        or super_call.type.name != current_scope.name
     ):
         return False
 
@@ -206,8 +183,8 @@ def _is_trivial_super_delegation(function: nodes.FunctionDef) -> bool:
 # Deal with parameters overriding in two methods.
 
 
-def _positional_parameters(method: nodes.FunctionDef) -> list[nodes.AssignName]:
-    positional = [*method.args.posonlyargs, *method.args.args]
+def _positional_parameters(method):
+    positional = method.args.args
     if method.is_bound() and method.type in {"classmethod", "method"}:
         positional = positional[1:]
     return positional
@@ -220,9 +197,7 @@ class _DefaultMissing:
 _DEFAULT_MISSING = _DefaultMissing()
 
 
-def _has_different_parameters_default_value(
-    original: nodes.Arguments, overridden: nodes.Arguments
-) -> bool:
+def _has_different_parameters_default_value(original, overridden):
     """Check if original and overridden methods arguments have different default values.
 
     Return True if one of the overridden arguments has a default
@@ -233,7 +208,7 @@ def _has_different_parameters_default_value(
     if original.args is None or overridden.args is None:
         return False
 
-    for param in chain(original.posonlyargs, original.args, original.kwonlyargs):
+    for param in chain(original.args, original.kwonlyargs):
         try:
             original_default = original.default_value(param.name)
         except astroid.exceptions.NoDefault:
@@ -254,9 +229,7 @@ def _has_different_parameters_default_value(
         if not isinstance(overridden_default, original_type):
             # Two args with same name but different types
             return True
-        is_same_fn: Callable[[Any, Any], bool] | None = ASTROID_TYPE_COMPARATORS.get(
-            original_type
-        )
+        is_same_fn = ASTROID_TYPE_COMPARATORS.get(original_type)
         if is_same_fn is None:
             # If the default value comparison is unhandled, assume the value is different
             return True
@@ -266,39 +239,10 @@ def _has_different_parameters_default_value(
     return False
 
 
-def _total_parameters(args: nodes.Arguments) -> int:
-    """Count all parameters of a function, including variadics."""
-    total = len(args.posonlyargs) + len(args.args) + len(args.kwonlyargs)
-    if args.vararg:
-        total += 1
-    if args.kwarg:
-        total += 1
-    return total
-
-
-def _parameter_kinds_summary(args: nodes.Arguments) -> str:
-    """Describe the parameters of a function by kind.
-
-    For example "1 positional-or-keyword, 1 keyword-only".
-    """
-    parts = []
-    if args.posonlyargs:
-        parts.append(f"{len(args.posonlyargs)} positional-only")
-    if args.args:
-        parts.append(f"{len(args.args)} positional-or-keyword")
-    if args.vararg:
-        parts.append("*args")
-    if args.kwonlyargs:
-        parts.append(f"{len(args.kwonlyargs)} keyword-only")
-    if args.kwarg:
-        parts.append("**kwargs")
-    return ", ".join(parts)
-
-
 def _has_different_parameters(
     original: list[nodes.AssignName],
     overridden: list[nodes.AssignName],
-    dummy_parameter_regex: Pattern[str],
+    dummy_parameter_regex: Pattern,
 ) -> list[str]:
     result: list[str] = []
     zipped = zip_longest(original, overridden)
@@ -312,11 +256,6 @@ def _has_different_parameters(
                 continue
             except astroid.NoDefault:
                 return ["Number of parameters "]
-
-        # A positional-only parameter cannot be passed by name,
-        # so renaming it in the override is safe.
-        if original_param in original_param.parent.posonlyargs:
-            continue
 
         # check for the arguments' name
         names = [param.name for param in (original_param, overridden_param)]
@@ -357,7 +296,7 @@ def _has_different_keyword_only_parameters(
 def _different_parameters(
     original: nodes.FunctionDef,
     overridden: nodes.FunctionDef,
-    dummy_parameter_regex: Pattern[str],
+    dummy_parameter_regex: Pattern,
 ) -> list[str]:
     """Determine if the two methods have different parameters.
 
@@ -412,6 +351,14 @@ def _different_parameters(
         if different_kwonly:
             output_messages += different_kwonly
 
+    if original.name in PYMETHODS:
+        # Ignore the difference for special methods. If the parameter
+        # numbers are different, then that is going to be caught by
+        # unexpected-special-method-signature.
+        # If the names are different, it doesn't matter, since they can't
+        # be used as keyword arguments anyway.
+        output_messages.clear()
+
     # Arguments will only violate LSP if there are variadics in the original
     # that are then removed from the overridden
     kwarg_lost = original.args.kwarg and not overridden.args.kwarg
@@ -420,27 +367,14 @@ def _different_parameters(
     if kwarg_lost or vararg_lost:
         output_messages += ["Variadics removed in"]
 
-    if original.name in CONSTRUCTOR_METHODS:
-        # Ignore every difference for the constructor family, overriding those
-        # with another signature is idiomatic.
-        output_messages.clear()
-    elif original.name in PYMETHODS:
-        # For the other special methods, only keep the difference in the number
-        # of parameters. If the names are different, it doesn't matter, since
-        # they can't be used as keyword arguments anyway, and losing variadics
-        # is fine as long as the remaining parameters still match.
-        output_messages[:] = [
-            message for message in output_messages if "Number" in message
-        ]
-
     return output_messages
 
 
-def _is_invalid_base_class(cls: nodes.ClassDef) -> bool:
+def _is_invalid_base_class(cls):
     return cls.name in INVALID_BASE_CLASSES and is_builtin_object(cls)
 
 
-def _has_data_descriptor(cls: nodes.ClassDef, attr: str) -> bool:
+def _has_data_descriptor(cls, attr):
     attributes = cls.getattr(attr)
     for attribute in attributes:
         try:
@@ -459,40 +393,7 @@ def _has_data_descriptor(cls: nodes.ClassDef, attr: str) -> bool:
     return False
 
 
-def _is_classic_property_setter(func: nodes.FunctionDef) -> bool:
-    """Check if *func* is used as the ``fset`` argument of an old-style,
-    non-decorator ``property(fget, fset)`` call in its enclosing class body.
-    """
-    if not isinstance(func, nodes.FunctionDef):
-        return False
-    frame = func.parent
-    if not isinstance(frame, nodes.ClassDef):
-        return False
-    for node in frame.body:
-        if not isinstance(node, nodes.Assign) or not isinstance(node.value, nodes.Call):
-            continue
-        call = node.value
-        inferred_func = safe_infer(call.func)
-        if not (
-            isinstance(inferred_func, nodes.ClassDef)
-            and is_builtin_object(inferred_func)
-            and inferred_func.name == "property"
-        ):
-            continue
-        fset_arg: nodes.NodeNG | None = call.args[1] if len(call.args) > 1 else None
-        for keyword in call.keywords or ():
-            if keyword.arg == "fset":
-                fset_arg = keyword.value
-        if isinstance(fset_arg, nodes.Name) and fset_arg.name == func.name:
-            return True
-    return False
-
-
-def _called_in_methods(
-    func: nodes.LocalsDictNodeNG,
-    klass: nodes.ClassDef,
-    methods: Sequence[str],
-) -> bool:
+def _called_in_methods(func, klass, methods):
     """Check if the func was called in any of the given methods,
     belonging to the *klass*.
 
@@ -506,8 +407,6 @@ def _called_in_methods(
         except astroid.NotFoundError:
             continue
         for infer_method in inferred:
-            if not isinstance(infer_method, nodes.NodeNG):
-                continue
             for call in infer_method.nodes_of_class(nodes.Call):
                 try:
                     bound = next(call.func.infer())
@@ -523,68 +422,7 @@ def _called_in_methods(
     return False
 
 
-def _setattr_attr_name(node: nodes.Call, frame: nodes.FunctionDef) -> str | None:
-    """The attribute name of a literal ``setattr(self, "name", value)`` in *frame*.
-
-    Returns None when *node* is not such a call.
-    """
-    match node.func, node.args:
-        case (
-            nodes.Name(name="setattr"),
-            [nodes.Name(name=instance_name), nodes.Const(value=str() as attr), _, *_],
-        ):
-            pass
-        case _:
-            return None
-    if frame.type in {"classmethod", "staticmethod"}:
-        return None
-    # Same first argument logic as in '_check_first_arg_for_type': a method
-    # whose only parameter is '*args' does not receive the instance by name.
-    if frame.args.posonlyargs:
-        first_arg = frame.args.posonlyargs[0].name
-    elif frame.args.args:
-        first_arg = frame.argnames()[0]
-    else:
-        return None
-    if instance_name != first_arg:
-        return None
-    inferred = safe_infer(node.func)
-    if not (
-        isinstance(inferred, nodes.FunctionDef)
-        and is_builtin_object(inferred)
-        and inferred.name == "setattr"
-    ):
-        return None
-    return attr
-
-
-def _setattr_names_in_defining_methods(
-    klass: nodes.ClassDef, defining_methods: Sequence[str]
-) -> set[str]:
-    """Names set by ``setattr(self, "name", ...)`` in *klass*' defining methods.
-
-    Only the defining methods are scanned, and only once a message is about to
-    be reported, so this stays cheap. It cannot rely on state gathered while
-    walking, because *klass* may live in a module that is never walked at all,
-    or that is only walked later on.
-    """
-    if klass.type == "metaclass":
-        return set()
-    names: set[str] = set()
-    for method_name in defining_methods:
-        for method in klass.locals.get(method_name, ()):
-            if not isinstance(method, nodes.FunctionDef):
-                continue
-            for call in method.nodes_of_class(nodes.Call):
-                if call.frame() is not method:
-                    continue
-                attr = _setattr_attr_name(call, method)
-                if attr is not None:
-                    names.add(attr)
-    return names
-
-
-def _is_attribute_property(name: str, klass: nodes.ClassDef) -> bool:
+def _is_attribute_property(name, klass):
     """Check if the given attribute *name* is a property in the given *klass*.
 
     It will look for `property` calls or for functions
@@ -593,13 +431,14 @@ def _is_attribute_property(name: str, klass: nodes.ClassDef) -> bool:
     Returns ``True`` if the name is a property in the given klass,
     ``False`` otherwise.
     """
+
     try:
         attributes = klass.getattr(name)
     except astroid.NotFoundError:
         return False
     property_name = "builtins.property"
     for attr in attributes:
-        if isinstance(attr, util.UninferableBase):
+        if attr is astroid.Uninferable:
             continue
         try:
             inferred = next(attr.infer())
@@ -609,48 +448,26 @@ def _is_attribute_property(name: str, klass: nodes.ClassDef) -> bool:
             inferred
         ):
             return True
-        if inferred.pytype() == property_name:
-            return True
+        if inferred.pytype() != property_name:
+            continue
+
+        cls = node_frame_class(inferred)
+        if cls == klass.declared_metaclass():
+            continue
+        return True
     return False
 
 
-def _has_same_layout_slots(
-    slots: list[nodes.Const | None], assigned_value: nodes.NodeNG
-) -> bool:
-    try:
-        inferred = next(assigned_value.infer())
-    except astroid.InferenceError:
-        # An unresolvable value gets the same answer as any other
-        # value that is not a class definition.
-        return False
+def _has_same_layout_slots(slots, assigned_value):
+    inferred = next(assigned_value.infer())
     if isinstance(inferred, nodes.ClassDef):
-        other_slots = safe_slots(inferred)
-        if other_slots is None:
-            # A class without ``__slots__`` anywhere in its mro has a
-            # different layout, which CPython rejects at runtime too.
-            return False
+        other_slots = inferred.slots()
         if all(
             first_slot and second_slot and first_slot.value == second_slot.value
             for (first_slot, second_slot) in zip_longest(slots, other_slots)
         ):
             return True
     return False
-
-
-def _assigned_value(node: nodes.AssignAttr) -> nodes.NodeNG | None:
-    """Return the value bound to ``node``, if a single one can be pinpointed.
-
-    An assignment statement carries the value it binds, and a starred target
-    (``head, *foo.attr = ...``) is resolved by astroid through the target
-    itself. A for-loop, ``with``, or comprehension target has no such value,
-    and neither has a bare annotation (``foo.attr: int``).
-    """
-    parent = node.parent
-    if not isinstance(
-        parent, (nodes.Assign, nodes.AnnAssign, nodes.AugAssign, nodes.Starred)
-    ):
-        return None
-    return parent.value
 
 
 MSGS: dict[str, MessageDefinitionTuple] = {
@@ -682,23 +499,17 @@ MSGS: dict[str, MessageDefinitionTuple] = {
         "Access to a protected member %s of a client class",  # E0214
         "protected-access",
         "Used when a protected member (i.e. class member with a name "
-        "beginning with an underscore) is accessed outside the class or a "
+        "beginning with an underscore) is access outside the class or a "
         "descendant of the class where it's defined.",
     ),
-    "W0213": (
-        "Flag member %(overlap)s shares bit positions with %(sources)s",
-        "implicit-flag-alias",
-        "Used when multiple integer values declared within an enum.IntFlag "
-        "class share a common bit position.",
-    ),
     "E0211": (
-        "Method %r has no argument",
+        "Method has no argument",
         "no-method-argument",
         "Used when a method which should have the bound instance as "
         "first argument has no argument defined.",
     ),
     "E0213": (
-        'Method %r should have "self" as first argument',
+        'Method should have "self" as first argument',
         "no-self-argument",
         'Used when a method has an attribute different the "self" as '
         "first argument. This is considered as an error since this is "
@@ -749,7 +560,7 @@ MSGS: dict[str, MessageDefinitionTuple] = {
         "implemented interface or in an overridden method.",
     ),
     "W0223": (
-        "Method %r is abstract in class %r but is not overridden in child class %r",
+        "Method %r is abstract in class %r but is not overridden",
         "abstract-method",
         "Used when an abstract method (i.e. raise NotImplementedError) is "
         "not overridden in concrete class.",
@@ -850,7 +661,7 @@ MSGS: dict[str, MessageDefinitionTuple] = {
         "Used when a value in __slots__ conflicts with a class variable, property or method.",
     ),
     "E0243": (
-        "Invalid assignment to '__class__'. Should be a class definition but got a '%s'",
+        "Invalid __class__ object",
         "invalid-class-object",
         "Used when an invalid object is assigned to a __class__ property. "
         "Only a class is permitted.",
@@ -860,12 +671,6 @@ MSGS: dict[str, MessageDefinitionTuple] = {
         "invalid-enum-extension",
         "Used when a class tries to extend an inherited Enum class. "
         "Doing so will raise a TypeError at runtime.",
-    ),
-    "E0245": (
-        "No such name %r in __slots__",
-        "declare-non-slot",
-        "Raised when a type annotation on a class is absent from the list of names in __slots__, "
-        "and __slots__ does not contain a __dict__ entry.",
     ),
     "R0202": (
         "Consider using a decorator instead of calling classmethod",
@@ -897,28 +702,26 @@ MSGS: dict[str, MessageDefinitionTuple] = {
 }
 
 
-def _scope_default() -> defaultdict[str, list[_AccessNodes]]:
-    # It's impossible to nest defaultdicts so we must use a function
-    return defaultdict(list)
+def _scope_default():
+    return collections.defaultdict(list)
 
 
 class ScopeAccessMap:
     """Store the accessed variables per scope."""
 
-    def __init__(self) -> None:
-        self._scopes: defaultdict[
-            nodes.ClassDef, defaultdict[str, list[_AccessNodes]]
-        ] = defaultdict(_scope_default)
+    def __init__(self):
+        self._scopes = collections.defaultdict(_scope_default)
 
-    def set_accessed(self, node: _AccessNodes) -> None:
+    def set_accessed(self, node):
         """Set the given node as accessed."""
+
         frame = node_frame_class(node)
         if frame is None:
             # The node does not live in a class.
             return
         self._scopes[frame][node.attrname].append(node)
 
-    def accessed(self, scope: nodes.ClassDef) -> dict[str, list[_AccessNodes]]:
+    def accessed(self, scope):
         """Get the accessed variables for the given scope."""
         return self._scopes.get(scope, {})
 
@@ -943,13 +746,7 @@ class ClassChecker(BaseChecker):
         (
             "defining-attr-methods",
             {
-                "default": (
-                    "__init__",
-                    "__new__",
-                    "setUp",
-                    "asyncSetUp",
-                    "__post_init__",
-                ),
+                "default": ("__init__", "__new__", "setUp", "__post_init__"),
                 "type": "csv",
                 "metavar": "<method names>",
                 "help": "List of method names used to declare (i.e. assign) \
@@ -969,7 +766,7 @@ a class method.",
         (
             "valid-metaclass-classmethod-first-arg",
             {
-                "default": ("mcs",),
+                "default": ("cls",),
                 "type": "csv",
                 "metavar": "<argument names>",
                 "help": "List of valid names for the first argument in \
@@ -986,7 +783,6 @@ a metaclass class method.",
                     "_replace",
                     "_source",
                     "_make",
-                    "os._exit",
                 ),
                 "type": "csv",
                 "metavar": "<protected access exclusions>",
@@ -1007,21 +803,19 @@ a metaclass class method.",
         ),
     )
 
-    def __init__(self, linter: PyLinter) -> None:
+    def __init__(self, linter=None):
         super().__init__(linter)
         self._accessed = ScopeAccessMap()
-        self._setattr_attrs: dict[nodes.ClassDef, dict[str, list[nodes.Call]]] = {}
-        self._first_attrs: list[str | None] = []
+        self._first_attrs = []
 
     def open(self) -> None:
         self._mixin_class_rgx = self.linter.config.mixin_class_rgx
         py_version = self.linter.config.py_version
         self._py38_plus = py_version >= (3, 8)
-        self._setattr_attrs = {}
 
     @cached_property
-    def _dummy_rgx(self) -> Pattern[str]:
-        return self.linter.config.dummy_variables_rgx  # type: ignore[no-any-return]
+    def _dummy_rgx(self):
+        return self.linter.config.dummy_variables_rgx
 
     @only_required_for_messages(
         "abstract-method",
@@ -1036,8 +830,6 @@ a metaclass class method.",
         "redefined-slots-in-subclass",
         "invalid-enum-extension",
         "subclassed-final-class",
-        "implicit-flag-alias",
-        "declare-non-slot",
     )
     def visit_classdef(self, node: nodes.ClassDef) -> None:
         """Init visit variable _accessed."""
@@ -1046,53 +838,8 @@ a metaclass class method.",
         self._check_proper_bases(node)
         self._check_typing_final(node)
         self._check_consistent_mro(node)
-        self._check_declare_non_slot(node)
 
-    def _check_declare_non_slot(self, node: nodes.ClassDef) -> None:
-        if not self._has_valid_slots(node):
-            return
-
-        slot_names = self._get_classdef_slots_names(node)
-
-        # Stop if empty __slots__ in the class body, this likely indicates that
-        # this class takes part in multiple inheritance with other slotted classes.
-        if not slot_names:
-            return
-
-        # Stop if we find __dict__, since this means attributes can be set
-        # dynamically
-        if "__dict__" in slot_names:
-            return
-
-        for base in node.bases:
-            ancestor = safe_infer(base)
-            if not isinstance(ancestor, nodes.ClassDef):
-                continue
-            # if any base doesn't have __slots__, attributes can be set dynamically, so stop
-            if not self._has_valid_slots(ancestor):
-                return
-            for slot_name in self._get_classdef_slots_names(ancestor):
-                if slot_name == "__dict__":
-                    return
-                slot_names.append(slot_name)
-
-        # Every class in bases has __slots__, our __slots__ is non-empty and there is no __dict__
-
-        for child in node.body:
-            match child:
-                case nodes.AnnAssign(
-                    target=nodes.AssignName(name=name), value=None
-                ) if name not in slot_names and not utils.is_assign_name_annotated_with(
-                    child.target, "ClassVar"
-                ):
-                    self.add_message(
-                        "declare-non-slot",
-                        args=child.target.name,
-                        node=child.target,
-                        confidence=INFERENCE,
-                    )
-
-    def _check_consistent_mro(self, node: nodes.ClassDef) -> None:
+    def _check_consistent_mro(self, node):
         """Detect that a class has a consistent mro or duplicate bases."""
         try:
             node.mro()
@@ -1100,66 +847,11 @@ a metaclass class method.",
             self.add_message("inconsistent-mro", args=node.name, node=node)
         except astroid.DuplicateBasesError:
             self.add_message("duplicate-bases", args=node.name, node=node)
+        except NotImplementedError:
+            # Old style class, there's no mro so don't do anything.
+            pass
 
-    def _check_enum_base(self, node: nodes.ClassDef, ancestor: nodes.ClassDef) -> None:
-        match ancestor.locals.get("__members__", []):
-            case [nodes.Dict(items=items), *_] if items:
-                for _, name_node in items:
-                    # Exempt type annotations without value assignments
-                    if all(
-                        isinstance(item.parent, nodes.AnnAssign)
-                        and item.parent.value is None
-                        for item in ancestor.getattr(name_node.name)
-                    ):
-                        continue
-                    self.add_message(
-                        "invalid-enum-extension",
-                        args=ancestor.name,
-                        node=node,
-                        confidence=INFERENCE,
-                    )
-                    break
-
-        if ancestor.is_subtype_of("enum.IntFlag"):
-            # Collect integer flag assignments present on the class
-            assignments = defaultdict(list)
-            for assign_name in node.nodes_of_class(nodes.AssignName):
-                match assign_name.parent:
-                    case nodes.Assign(value=object(value=int() as value)):
-                        assignments[value].append(assign_name)
-
-            # For each bit position, collect all the flags that set the bit
-            bit_flags = defaultdict(set)
-            for flag in assignments:
-                flag_bits = (i for i, c in enumerate(reversed(bin(flag))) if c == "1")
-                for bit in flag_bits:
-                    bit_flags[bit].add(flag)
-
-            # Collect the minimum, unique values that each flag overlaps with
-            overlaps = defaultdict(list)
-            for flags in bit_flags.values():
-                source, *conflicts = sorted(flags)
-                for conflict in conflicts:
-                    overlaps[conflict].append(source)
-
-            # Report the overlapping values
-            for overlap in overlaps:
-                for assignment_node in assignments[overlap]:
-                    self.add_message(
-                        "implicit-flag-alias",
-                        node=assignment_node,
-                        args={
-                            "overlap": f"<{node.name}.{assignment_node.name}: {overlap}>",
-                            "sources": ", ".join(
-                                f"<{node.name}.{assignments[source][0].name}: {source}> "
-                                f"({overlap} & {source} = {overlap & source})"
-                                for source in overlaps[overlap]
-                            ),
-                        },
-                        confidence=INFERENCE,
-                    )
-
-    def _check_proper_bases(self, node: nodes.ClassDef) -> None:
+    def _check_proper_bases(self, node):
         """Detect that a class inherits something which is not
         a class or a type.
         """
@@ -1167,9 +859,8 @@ a metaclass class method.",
             ancestor = safe_infer(base)
             if not ancestor:
                 continue
-            if isinstance(ancestor, astroid.Instance) and (
-                ancestor.is_subtype_of("builtins.type")
-                or ancestor.is_subtype_of(".Protocol")
+            if isinstance(ancestor, astroid.Instance) and ancestor.is_subtype_of(
+                "builtins.type"
             ):
                 continue
 
@@ -1181,7 +872,14 @@ a metaclass class method.",
             if isinstance(ancestor, nodes.ClassDef) and ancestor.is_subtype_of(
                 "enum.Enum"
             ):
-                self._check_enum_base(node, ancestor)
+                members = ancestor.getattr("__members__")
+                if members and isinstance(members[0], nodes.Dict) and members[0].items:
+                    self.add_message(
+                        "invalid-enum-extension",
+                        args=ancestor.name,
+                        node=node,
+                        confidence=INFERENCE,
+                    )
 
             if ancestor.name == object.__name__:
                 self.add_message(
@@ -1199,17 +897,15 @@ a metaclass class method.",
             if not ancestor:
                 continue
 
-            if isinstance(ancestor, nodes.ClassDef):
-                decorators = ancestor.decorators.nodes if ancestor.decorators else []
-                if decorated_with(ancestor, ["typing.final"]) or any(
-                    is_module_member(decorator, "typing.final")
-                    for decorator in decorators
-                ):
-                    self.add_message(
-                        "subclassed-final-class",
-                        args=(node.name, ancestor.name),
-                        node=node,
-                    )
+            if isinstance(ancestor, nodes.ClassDef) and (
+                decorated_with(ancestor, ["typing.final"])
+                or uninferable_final_decorators(ancestor.decorators)
+            ):
+                self.add_message(
+                    "subclassed-final-class",
+                    args=(node.name, ancestor.name),
+                    node=node,
+                )
 
     @only_required_for_messages(
         "unused-private-member",
@@ -1239,8 +935,7 @@ a metaclass class method.",
                 ):
                     continue
             for child in node.nodes_of_class((nodes.Name, nodes.Attribute)):
-                # Check for cases where the functions are used as a variable instead of as a
-                # method call
+                # Check for cases where the functions are used as a variable instead of as a method call
                 if isinstance(child, nodes.Name) and child.name == function_def.name:
                     break
                 if isinstance(child, nodes.Attribute):
@@ -1257,6 +952,7 @@ a metaclass class method.",
                         "cls",
                         node.name,
                     }:
+
                         break
 
                     # Check type(self).__attrname
@@ -1308,9 +1004,8 @@ a metaclass class method.",
 
     def _check_unused_private_attributes(self, node: nodes.ClassDef) -> None:
         for assign_attr in node.nodes_of_class(nodes.AssignAttr):
-            if not (
-                is_attr_private(assign_attr.attrname)
-                and isinstance(assign_attr.expr, nodes.Name)
+            if not is_attr_private(assign_attr.attrname) or not isinstance(
+                assign_attr.expr, nodes.Name
             ):
                 continue
 
@@ -1359,7 +1054,6 @@ a metaclass class method.",
                 self.add_message("unused-private-member", node=assign_attr, args=args)
 
     def _check_attribute_defined_outside_init(self, cnode: nodes.ClassDef) -> None:
-        setattr_attrs = self._setattr_attrs.pop(cnode, None)
         # check access to existent members on non metaclass classes
         if (
             "attribute-defined-outside-init"
@@ -1379,117 +1073,61 @@ a metaclass class method.",
             return
         defining_methods = self.linter.config.defining_attr_methods
         current_module = cnode.root()
-        parent_setattr_names: set[str] | None = None
-        instance_attrs: Mapping[str, Sequence[nodes.NodeNG]]
-        if setattr_attrs:
-            merged: dict[str, list[nodes.NodeNG]] = {
-                attr: list(attr_nodes)
-                for attr, attr_nodes in cnode.instance_attrs.items()
-            }
-            for attr, setattr_nodes in setattr_attrs.items():
-                merged.setdefault(attr, []).extend(setattr_nodes)
-            instance_attrs = merged
-        else:
-            instance_attrs = cnode.instance_attrs
-        for attr, nodes_lst in instance_attrs.items():
+        for attr, nodes_lst in cnode.instance_attrs.items():
             # Exclude `__dict__` as it is already defined.
             if attr == "__dict__":
                 continue
 
             # Skip nodes which are not in the current module and it may screw up
             # the output, while it's not worth it
-            filtered_nodes = [
+            nodes_lst = [
                 n
                 for n in nodes_lst
-                if not isinstance(n.statement(), (nodes.Delete, nodes.AugAssign))
+                if not isinstance(
+                    n.statement(future=True), (nodes.Delete, nodes.AugAssign)
+                )
                 and n.root() is current_module
             ]
-            if not filtered_nodes:
+            if not nodes_lst:
                 continue  # error detected by typechecking
 
             # Check if any method attr is defined in is a defining method
             # or if we have the attribute defined in a setter.
-            frames = (node.frame() for node in filtered_nodes)
+            frames = (node.frame(future=True) for node in nodes_lst)
             if any(
-                frame.name in defining_methods
-                or is_property_setter(frame)
-                or _is_classic_property_setter(frame)
+                frame.name in defining_methods or is_property_setter(frame)
                 for frame in frames
             ):
                 continue
 
-            # check attribute is defined as a class attribute
-            try:
-                cnode.local_attr(attr)
-                continue
-            except astroid.NotFoundError:
-                pass
+            # check attribute is defined in a parent's __init__
+            for parent in cnode.instance_attr_ancestors(attr):
+                attr_defined = False
+                # check if any parent method attr is defined in is a defining method
+                for node in parent.instance_attrs[attr]:
+                    if node.frame(future=True).name in defining_methods:
+                        attr_defined = True
+                if attr_defined:
+                    # we're done :)
+                    break
+            else:
+                # check attribute is defined as a class attribute
+                try:
+                    cnode.local_attr(attr)
+                except astroid.NotFoundError:
+                    for node in nodes_lst:
+                        if node.frame(future=True).name not in defining_methods:
+                            # If the attribute was set by a call in any
+                            # of the defining methods, then don't emit
+                            # the warning.
+                            if _called_in_methods(
+                                node.frame(future=True), cnode, defining_methods
+                            ):
+                                continue
+                            self.add_message(
+                                "attribute-defined-outside-init", args=attr, node=node
+                            )
 
-            if self._defined_in_parent_init(cnode, attr, defining_methods):
-                continue
-
-            if parent_setattr_names is None:
-                parent_setattr_names = self._parent_setattr_names(
-                    cnode, defining_methods
-                )
-            if attr in parent_setattr_names:
-                continue
-
-            # If the attribute was set by a call made in any of the defining
-            # methods, then it is initialized after all: don't emit for any of
-            # the assignments.
-            if any(
-                _called_in_methods(node.frame(), cnode, defining_methods)
-                for node in filtered_nodes
-            ):
-                continue
-
-            for node in filtered_nodes:
-                self.add_message("attribute-defined-outside-init", args=attr, node=node)
-
-    def _defined_in_parent_init(
-        self, cnode: nodes.ClassDef, attr: str, defining_methods: Sequence[str]
-    ) -> bool:
-        # check attribute is defined in a parent's defining method, either
-        # directly or in a method called from a defining method
-        return any(
-            node.frame().name in defining_methods
-            or _called_in_methods(node.frame(), parent, defining_methods)
-            for parent in cnode.instance_attr_ancestors(attr)
-            for node in parent.instance_attrs[attr]
-        )
-
-    def _parent_setattr_names(
-        self, cnode: nodes.ClassDef, defining_methods: Sequence[str]
-    ) -> set[str]:
-        """Names an ancestor of *cnode* sets with ``setattr`` in a defining method."""
-        names: set[str] = set()
-        for parent in cnode.ancestors():
-            if parent.root().name == "builtins":
-                continue
-            names |= _setattr_names_in_defining_methods(parent, defining_methods)
-        return names
-
-    @only_required_for_messages("attribute-defined-outside-init")
-    def visit_call(self, node: nodes.Call) -> None:
-        if not (isinstance(node.func, nodes.Name) and node.func.name == "setattr"):
-            return
-        frame = node.frame()
-        if not (isinstance(frame, nodes.FunctionDef) and frame.is_method()):
-            return
-        frame_class = node_frame_class(node)
-        # In a metaclass method the first argument is the class itself, so
-        # ``setattr(cls, "name", value)`` defines a class attribute, exactly
-        # like ``cls.name = value`` does.
-        if frame_class is None or frame_class.type == "metaclass":
-            return
-        attr = _setattr_attr_name(node, frame)
-        if attr is not None:
-            self._setattr_attrs.setdefault(frame_class, {}).setdefault(attr, []).append(
-                node
-            )
-
-    # pylint: disable = too-many-branches, too-many-return-statements
     def visit_functiondef(self, node: nodes.FunctionDef) -> None:
         """Check method arguments, overriding."""
         # ignore actual functions
@@ -1500,7 +1138,7 @@ a metaclass class method.",
         self._check_property_with_parameters(node)
 
         # 'is_method()' is called and makes sure that this is a 'nodes.ClassDef'
-        klass: nodes.ClassDef = node.parent.frame()
+        klass = node.parent.frame(future=True)  # type: nodes.ClassDef
         # check first argument is self if this is actually a method
         self._check_first_arg_for_type(node, klass.type == "metaclass")
         if node.name == "__init__":
@@ -1518,39 +1156,28 @@ a metaclass class method.",
                 continue
             if not isinstance(parent_function, nodes.FunctionDef):
                 continue
-            if is_overload_stub(parent_function):
-                # Compare with the implementation, not the first overload stub.
-                implementations = [
-                    n
-                    for n in overridden.locals[node.name]
-                    if isinstance(n, nodes.FunctionDef) and not is_overload_stub(n)
-                ]
-                if implementations:
-                    parent_function = implementations[-1]
-            self._check_signature(node, parent_function, klass)
+            self._check_signature(node, parent_function, "overridden", klass)
             self._check_invalid_overridden_method(node, parent_function)
             break
 
         if node.decorators:
             for decorator in node.decorators.nodes:
-                match decorator:
-                    case nodes.Attribute(attrname="getter" | "setter" | "deleter"):
-                        # attribute affectation will call this method, not hiding it
+                if isinstance(decorator, nodes.Attribute) and decorator.attrname in {
+                    "getter",
+                    "setter",
+                    "deleter",
+                }:
+                    # attribute affectation will call this method, not hiding it
+                    return
+                if isinstance(decorator, nodes.Name):
+                    if decorator.name == "property":
+                        # attribute affectation will either call a setter or raise
+                        # an attribute error, anyway not hiding the function
                         return
-                    case nodes.Name(name="property"):
-                        return
-                    case nodes.Attribute():
-                        if self._check_functools_or_not(decorator):
-                            return
 
                 # Infer the decorator and see if it returns something useful
                 inferred = safe_infer(decorator)
                 if not inferred:
-                    return
-                if (
-                    isinstance(inferred, nodes.ClassDef)
-                    and inferred.qname() == "functools.cached_property"
-                ):
                     return
                 if isinstance(inferred, nodes.FunctionDef):
                     # Okay, it's a decorator, let's see what it can infer.
@@ -1568,19 +1195,15 @@ a metaclass class method.",
                 except astroid.AttributeInferenceError:
                     pass
 
-            # astroid infers a property from the decorator's name too
-            # (``lazy``, ``cached_property``...), even for a plain wrapper.
-            if isinstance(safe_infer(node), objects.Property):
-                return
-
         # check if the method is hidden by an attribute
-        # pylint: disable = too-many-try-statements
         try:
             overridden = klass.instance_attr(node.name)[0]
-            overridden_frame = overridden.frame()
-            match overridden_frame:
-                case nodes.FunctionDef(type="method"):
-                    overridden_frame = overridden_frame.parent.frame()
+            overridden_frame = overridden.frame(future=True)
+            if (
+                isinstance(overridden_frame, nodes.FunctionDef)
+                and overridden_frame.type == "method"
+            ):
+                overridden_frame = overridden_frame.parent.frame(future=True)
             if not (
                 isinstance(overridden_frame, nodes.ClassDef)
                 and klass.is_subtype_of(overridden_frame.qname())
@@ -1591,7 +1214,7 @@ a metaclass class method.",
             for ancestor in klass.ancestors():
                 if node.name in ancestor.instance_attrs and is_attr_private(node.name):
                     return
-                for obj in ancestor.locals.get(node.name, ()):
+                for obj in ancestor.lookup(node.name)[1]:
                     if isinstance(obj, nodes.FunctionDef):
                         return
             args = (overridden.root().name, overridden.fromlineno)
@@ -1615,7 +1238,7 @@ a metaclass class method.",
         if not _is_trivial_super_delegation(function):
             return
 
-        call: nodes.Call = function.body[0].value
+        call = function.body[0].value
 
         # Classes that override __eq__ should also override
         # __hash__, even a trivial override is meaningful
@@ -1625,7 +1248,7 @@ a metaclass class method.",
                     return
 
         # Check values of default args
-        klass = function.parent.frame()
+        klass = function.parent.frame(future=True)
         meth_node = None
         for overridden in klass.local_attr_ancestors(function.name):
             # get astroid for the searched method
@@ -1643,17 +1266,6 @@ a metaclass class method.",
                 or _has_different_parameters_default_value(
                     meth_node.args, function.args
                 )
-                # Arguments to builtins such as Exception.__init__() cannot be
-                # inspected. If astroid cannot infer the bound super method,
-                # narrowing it down to 'self' can still change the accepted
-                # signature.
-                or (
-                    meth_node.args.args is None
-                    and (
-                        function.argnames() != ["self"]
-                        or util.safe_infer(call.func) is None
-                    )
-                )
             ):
                 return
             break
@@ -1664,17 +1276,13 @@ a metaclass class method.",
 
         if meth_node is not None:
             # Detect if the super method uses varargs and the function doesn't or makes some of those explicit
-            if (
-                meth_node.args.vararg
-                and meth_node.args.args is not None
-                and (
-                    not function.args.vararg
-                    or len(function.args.args) > len(meth_node.args.args)
-                )
+            if meth_node.args.vararg and (
+                not function.args.vararg
+                or len(function.args.args) > len(meth_node.args.args)
             ):
                 return
 
-            def form_annotations(arguments: nodes.Arguments) -> list[str]:
+            def form_annotations(arguments):
                 annotations = chain(
                     (arguments.posonlyargs_annotations or []), arguments.annotations
                 )
@@ -1702,19 +1310,16 @@ a metaclass class method.",
                 confidence=INFERENCE,
             )
 
-    def _check_property_with_parameters(self, node: nodes.FunctionDef) -> None:
+    def _check_property_with_parameters(self, node):
         if (
-            len(node.args.arguments) > 1
+            node.args.args
+            and len(node.args.args) > 1
             and decorated_with_property(node)
             and not is_property_setter(node)
         ):
-            self.add_message("property-with-parameters", node=node, confidence=HIGH)
+            self.add_message("property-with-parameters", node=node)
 
-    def _check_invalid_overridden_method(
-        self,
-        function_node: nodes.FunctionDef,
-        parent_function_node: nodes.FunctionDef,
-    ) -> None:
+    def _check_invalid_overridden_method(self, function_node, parent_function_node):
         parent_is_property = decorated_with_property(
             parent_function_node
         ) or is_property_setter_or_deleter(parent_function_node)
@@ -1750,17 +1355,9 @@ a metaclass class method.",
                 args=(function_node.name, "non-async", "async"),
                 node=function_node,
             )
-
-        decorators = (
-            parent_function_node.decorators.nodes
-            if parent_function_node.decorators
-            else []
-        )
         if (
             decorated_with(parent_function_node, ["typing.final"])
-            or any(
-                is_module_member(decorator, "typing.final") for decorator in decorators
-            )
+            or uninferable_final_decorators(parent_function_node.decorators)
         ) and self._py38_plus:
             self.add_message(
                 "overridden-final-method",
@@ -1768,57 +1365,12 @@ a metaclass class method.",
                 node=function_node,
             )
 
-    def _check_functools_or_not(self, decorator: nodes.Attribute) -> bool:
-        if decorator.attrname != "cached_property":
-            return False
-
-        if not isinstance(decorator.expr, nodes.Name):
-            return False
-
-        _, import_nodes = decorator.expr.lookup(decorator.expr.name)
-
-        if not import_nodes:
-            return False
-        import_node = import_nodes[0]
-
-        if not isinstance(import_node, (nodes.Import, nodes.ImportFrom)):
-            return False
-
-        return "functools" in dict(import_node.names)
-
-    def _has_valid_slots(self, node: nodes.ClassDef) -> bool:
-        if "__slots__" not in node.locals:
-            return False
-
-        try:
-            inferred_slots = tuple(node.ilookup("__slots__"))
-        except astroid.InferenceError:
-            return False
-        for slots in inferred_slots:
-            # check if __slots__ is a valid type
-            if isinstance(slots, util.UninferableBase):
-                return False
-            if not is_iterable(slots) and not is_comprehension(slots):
-                return False
-            if isinstance(slots, nodes.Const):
-                return False
-            if not hasattr(slots, "itered"):
-                # we can't obtain the values, maybe a .deque?
-                return False
-
-        return True
-
     def _check_slots(self, node: nodes.ClassDef) -> None:
         if "__slots__" not in node.locals:
             return
-
-        try:
-            inferred_slots = tuple(node.ilookup("__slots__"))
-        except astroid.InferenceError:
-            return
-        for slots in inferred_slots:
+        for slots in node.igetattr("__slots__"):
             # check if __slots__ is a valid type
-            if isinstance(slots, util.UninferableBase):
+            if slots is astroid.Uninferable:
                 continue
             if not is_iterable(slots) and not is_comprehension(slots):
                 self.add_message("invalid-slots", node=node)
@@ -1836,8 +1388,8 @@ a metaclass class method.",
                 values = [item[0] for item in slots.items]
             else:
                 values = slots.itered()
-            if isinstance(values, util.UninferableBase):
-                continue
+            if values is astroid.Uninferable:
+                return
             for elt in values:
                 try:
                     self._check_slots_elt(elt, node)
@@ -1845,23 +1397,13 @@ a metaclass class method.",
                     continue
             self._check_redefined_slots(node, slots, values)
 
-    def _get_classdef_slots_names(self, node: nodes.ClassDef) -> list[str]:
-
-        slots_names: list[str] = []
-        try:
-            inferred_slots = tuple(node.ilookup("__slots__"))
-        except astroid.InferenceError:  # pragma: no cover
-            return slots_names
-        for slots in inferred_slots:
-            if isinstance(slots, nodes.Dict):
-                values = [item[0] for item in slots.items]
-            else:
-                values = slots.itered()
-            slots_names.extend(self._get_slots_names(values))
-
-        return slots_names
-
-    def _get_slots_names(self, slots_list: list[nodes.NodeNG]) -> list[str]:
+    def _check_redefined_slots(
+        self,
+        node: nodes.ClassDef,
+        slots_node: nodes.NodeNG,
+        slots_list: list[nodes.NodeNG],
+    ) -> None:
+        """Check if `node` redefines a slot which is defined in an ancestor class."""
         slots_names: list[str] = []
         for slot in slots_list:
             if isinstance(slot, nodes.Const):
@@ -1871,22 +1413,12 @@ a metaclass class method.",
                 inferred_slot_value = getattr(inferred_slot, "value", None)
                 if isinstance(inferred_slot_value, str):
                     slots_names.append(inferred_slot_value)
-        return slots_names
-
-    def _check_redefined_slots(
-        self,
-        node: nodes.ClassDef,
-        slots_node: nodes.NodeNG,
-        slots_list: list[nodes.NodeNG],
-    ) -> None:
-        """Check if `node` redefines a slot which is defined in an ancestor class."""
-        slots_names: list[str] = self._get_slots_names(slots_list)
 
         # Slots of all parent classes
         ancestors_slots_names = {
             slot.value
             for ancestor in node.local_attr_ancestors("__slots__")
-            for slot in safe_slots(ancestor) or []
+            for slot in ancestor.slots() or []
         }
 
         # Slots which are common to `node` and its parent classes
@@ -1899,35 +1431,39 @@ a metaclass class method.",
                 node=slots_node,
             )
 
-    def _check_slots_elt(
-        self, elt: SuccessfulInferenceResult, node: nodes.ClassDef
-    ) -> None:
+    def _check_slots_elt(self, elt, node):
         for inferred in elt.infer():
-            match inferred:
-                case util.UninferableBase():
-                    continue
-                case nodes.Const(value=str() as value) if value:
-                    pass
-                case _:
-                    self.add_message(
-                        "invalid-slots-object",
-                        args=elt.as_string(),
-                        node=elt,
-                        confidence=INFERENCE,
-                    )
-                    continue
+            if inferred is astroid.Uninferable:
+                continue
+            if not isinstance(inferred, nodes.Const) or not isinstance(
+                inferred.value, str
+            ):
+                self.add_message(
+                    "invalid-slots-object",
+                    args=elt.as_string(),
+                    node=elt,
+                    confidence=INFERENCE,
+                )
+                continue
+            if not inferred.value:
+                self.add_message(
+                    "invalid-slots-object",
+                    args=elt.as_string(),
+                    node=elt,
+                    confidence=INFERENCE,
+                )
 
             # Check if we have a conflict with a class variable.
-            match class_variable := node.locals.get(inferred.value):
-                case [nodes.NodeNG(parent=nodes.AnnAssign(value=None))]:
-                    # Skip annotated assignments which don't conflict at all with slots.
-                    return
-                case _ if class_variable:
-                    self.add_message(
-                        "class-variable-slots-conflict",
-                        args=(inferred.value,),
-                        node=elt,
-                    )
+            class_variable = node.locals.get(inferred.value)
+            if class_variable:
+                # Skip annotated assignments which don't conflict at all with slots.
+                if len(class_variable) == 1:
+                    parent = class_variable[0].parent
+                    if isinstance(parent, nodes.AnnAssign) and parent.value is None:
+                        return
+                self.add_message(
+                    "class-variable-slots-conflict", args=(inferred.value,), node=elt
+                )
 
     def leave_functiondef(self, node: nodes.FunctionDef) -> None:
         """On method node, check if this method couldn't be a function.
@@ -1987,48 +1523,19 @@ a metaclass class method.",
         self._check_invalid_class_object(node)
 
     def _check_invalid_class_object(self, node: nodes.AssignAttr) -> None:
-        if node.attrname != "__class__":
+        if not node.attrname == "__class__":
             return
-        if isinstance(node.parent, (nodes.Tuple, nodes.List)):
-            assign_node = node.parent.parent
-            if not isinstance(assign_node, nodes.Assign) or not isinstance(
-                assign_node.value, (nodes.Tuple, nodes.List)
-            ):
-                # A for-loop or ``with`` tuple target, a nested tuple, or an
-                # unpacked call result: the value assigned to ``__class__``
-                # cannot be pinpointed, keep quiet to avoid false positives.
-                return
-            class_index = -1
-            for i, elt in enumerate(node.parent.elts):
-                if hasattr(elt, "attrname") and elt.attrname == "__class__":
-                    class_index = i
-            if class_index == -1:
-                # This should not happen because we checked that the node name
-                # is '__class__' earlier, but let's not be too confident here
-                return  # pragma: no cover
-            if class_index >= len(assign_node.value.elts):
-                # Unbalanced unpacking, which fails at runtime anyway.
-                return
-            inferred = safe_infer(assign_node.value.elts[class_index])
-        else:
-            assigned_value = _assigned_value(node)
-            if assigned_value is None:
-                # A for-loop, ``with``, or comprehension target, or a bare
-                # annotation: there is no assigned value to check.
-                return
-            inferred = safe_infer(assigned_value)
-        match inferred:
-            case nodes.ClassDef() | util.UninferableBase() | None:
-                # If uninferable, we allow it to prevent false positives
-                return
-        self.add_message(
-            "invalid-class-object",
-            node=node,
-            args=inferred.__class__.__name__,
-            confidence=INFERENCE,
-        )
+        inferred = safe_infer(node.parent.value)
+        if (
+            isinstance(inferred, nodes.ClassDef)
+            or inferred is astroid.Uninferable
+            or inferred is None
+        ):
+            # If is uninferable, we allow it to prevent false positives
+            return
+        self.add_message("invalid-class-object", node=node)
 
-    def _check_in_slots(self, node: nodes.AssignAttr) -> None:
+    def _check_in_slots(self, node):
         """Check that the given AssignAttr node
         is defined in the class slots.
         """
@@ -2039,32 +1546,31 @@ a metaclass class method.",
         klass = inferred._proxied
         if not has_known_bases(klass):
             return
-        if "__slots__" not in klass.locals:
+        if "__slots__" not in klass.locals or not klass.newstyle:
             return
         # If `__setattr__` is defined on the class, then we can't reason about
         # what will happen when assigning to an attribute.
         if any(
             base.locals.get("__setattr__")
-            for base in safe_mro(klass)
+            for base in klass.mro()
             if base.qname() != "builtins.object"
         ):
             return
 
         # If 'typing.Generic' is a base of bases of klass, the cached version
         # of 'slots()' might have been evaluated incorrectly, thus deleted cache entry.
-        if any(base.qname() == "typing.Generic" for base in safe_mro(klass)):
+        if any(base.qname() == "typing.Generic" for base in klass.mro()):
             cache = getattr(klass, "__cache", None)
             if cache and cache.get(klass.slots) is not None:
                 del cache[klass.slots]
 
-        slots = safe_slots(klass)
+        slots = klass.slots()
         if slots is None:
             return
         # If any ancestor doesn't use slots, the slots
         # defined for this class are superfluous.
         if any(
-            "__slots__" not in ancestor.locals
-            and ancestor.name not in ("Generic", "object")
+            "__slots__" not in ancestor.locals and ancestor.name != "object"
             for ancestor in klass.ancestors()
         ):
             return
@@ -2077,13 +1583,9 @@ a metaclass class method.",
                     # Properties circumvent the slots mechanism,
                     # so we should not emit a warning for them.
                     return
-                if node.attrname != "__class__" and utils.is_class_attr(
-                    node.attrname, klass
-                ):
-                    return
                 if node.attrname in klass.locals:
                     for local_name in klass.locals.get(node.attrname):
-                        statement = local_name.statement()
+                        statement = local_name.statement(future=True)
                         if (
                             isinstance(statement, nodes.AnnAssign)
                             and not statement.value
@@ -2092,21 +1594,11 @@ a metaclass class method.",
                     if _has_data_descriptor(klass, node.attrname):
                         # Descriptors circumvent the slots mechanism as well.
                         return
-                if node.attrname == "__class__":
-                    # Without a single assigned value there is no slots layout
-                    # to compare against, e.g. for a for-loop, ``with``, or
-                    # tuple-unpacking target.
-                    assigned_value = _assigned_value(node)
-                    if assigned_value is None:
-                        return
-                    if _has_same_layout_slots(slots, assigned_value):
-                        return
-                self.add_message(
-                    "assigning-non-slot",
-                    args=(node.attrname,),
-                    node=node,
-                    confidence=INFERENCE,
-                )
+                if node.attrname == "__class__" and _has_same_layout_slots(
+                    slots, node.parent.value
+                ):
+                    return
+                self.add_message("assigning-non-slot", args=(node.attrname,), node=node)
 
     @only_required_for_messages(
         "protected-access", "no-classmethod-decorator", "no-staticmethod-decorator"
@@ -2121,7 +1613,7 @@ a metaclass class method.",
             return
         self._check_protected_attribute_access(node)
 
-    def _check_classmethod_declaration(self, node: nodes.Assign) -> None:
+    def _check_classmethod_declaration(self, node):
         """Checks for uses of classmethod() or staticmethod().
 
         When a @classmethod or @staticmethod decorator should be used instead.
@@ -2130,20 +1622,20 @@ a metaclass class method.",
         is defined.
         `node` is an assign node.
         """
+        if not isinstance(node.value, nodes.Call):
+            return
+
         # check the function called is "classmethod" or "staticmethod"
-        # Check if the arg passed to classmethod is a class member
-        match node.value:
-            case nodes.Call(
-                func=nodes.Name(name="classmethod" | "staticmethod" as name),
-                args=[nodes.Name(name=method_name), *_],
-            ):
-                pass
-            case _:
-                return
+        func = node.value.func
+        if not isinstance(func, nodes.Name) or func.name not in (
+            "classmethod",
+            "staticmethod",
+        ):
+            return
 
         msg = (
             "no-classmethod-decorator"
-            if name == "classmethod"
+            if func.name == "classmethod"
             else "no-staticmethod-decorator"
         )
         # assignment must be at a class scope
@@ -2151,12 +1643,16 @@ a metaclass class method.",
         if not isinstance(parent_class, nodes.ClassDef):
             return
 
+        # Check if the arg passed to classmethod is a class member
+        classmeth_arg = node.value.args[0]
+        if not isinstance(classmeth_arg, nodes.Name):
+            return
+
+        method_name = classmeth_arg.name
         if any(method_name == member.name for member in parent_class.mymethods()):
             self.add_message(msg, node=node.targets[0])
 
-    def _check_protected_attribute_access(
-        self, node: nodes.Attribute | nodes.AssignAttr
-    ) -> None:
+    def _check_protected_attribute_access(self, node: nodes.Attribute):
         """Given an attribute access node (set or get), check if attribute
         access is legitimate.
 
@@ -2171,144 +1667,135 @@ a metaclass class method.",
         attrname = node.attrname
 
         if (
-            not is_attr_protected(attrname)
-            or attrname in self.linter.config.exclude_protected
+            is_attr_protected(attrname)
+            and attrname not in self.linter.config.exclude_protected
         ):
-            return
 
-        # Typing annotations in function definitions can include protected members
-        if utils.is_node_in_type_annotation_context(node):
-            return
+            klass = node_frame_class(node)
 
-        # Return if `attrname` is defined at the module-level or as a class attribute
-        # and is listed in `exclude-protected`.
-        inferred = safe_infer(node.expr)
-        if (
-            inferred
-            and isinstance(inferred, (nodes.ClassDef, nodes.Module))
-            and f"{inferred.name}.{attrname}" in self.linter.config.exclude_protected
-        ):
-            return
+            # In classes, check we are not getting a parent method
+            # through the class object or through super
+            callee = node.expr.as_string()
 
-        klass = node_frame_class(node)
-        if klass is None:
-            # We are not in a class, no remaining valid case
-            self.add_message("protected-access", node=node, args=attrname)
-            return
-
-        # In classes, check we are not getting a parent method
-        # through the class object or through super
-
-        # If the expression begins with a call to super, that's ok.
-        match node.expr:
-            case nodes.Call(func=nodes.Name(name="super")):
+            # Typing annotations in function definitions can include protected members
+            if utils.is_node_in_type_annotation_context(node):
                 return
 
-        # If the expression begins with a call to type(self), that's ok.
-        if self._is_type_self_call(node.expr):
-            return
+            # We are not in a class, no remaining valid case
+            if klass is None:
+                self.add_message("protected-access", node=node, args=attrname)
+                return
 
-        # If the expression is self.__class__ (or the class of any other
-        # mandatory first method parameter), that's equivalent to type(self).
-        if self._is_self_class_access(node.expr):
-            return
+            # If the expression begins with a call to super, that's ok.
+            if (
+                isinstance(node.expr, nodes.Call)
+                and isinstance(node.expr.func, nodes.Name)
+                and node.expr.func.name == "super"
+            ):
+                return
 
-        # Check if we are inside the scope of a class or nested inner class
-        inside_klass = True
-        outer_klass = klass
-        callee = node.expr.as_string()
-        parents_callee = callee.split(".")
-        for callee in reversed(parents_callee):
-            if not (outer_klass and callee == outer_klass.name):
-                inside_klass = False
-                break
+            # If the expression begins with a call to type(self), that's ok.
+            if self._is_type_self_call(node.expr):
+                return
 
-            # Move up one level within the nested classes
-            outer_klass = get_outer_class(outer_klass)
+            # Check if we are inside the scope of a class or nested inner class
+            inside_klass = True
+            outer_klass = klass
+            parents_callee = callee.split(".")
+            parents_callee.reverse()
+            for callee in parents_callee:
+                if not outer_klass or callee != outer_klass.name:
+                    inside_klass = False
+                    break
 
-        # We are in a class, one remaining valid cases, Klass._attr inside
-        # Klass. Also compare against the bases without their subscript, so
-        # that Parent._attr is accepted for a generic base like Parent[T].
-        base_names = {
-            base.value.as_string()
-            for base in klass.bases
-            if isinstance(base, nodes.Subscript)
-        }.union(klass.basenames)
-        if not (inside_klass or callee in base_names):
-            # Detect property assignments in the body of the class.
-            # This is acceptable:
-            #
-            # class A:
-            #     b = property(lambda: self._b)
+                # Move up one level within the nested classes
+                outer_klass = get_outer_class(outer_klass)
 
-            match node.parent.statement():
-                case nodes.Assign(
-                    targets=[nodes.AssignName(name=name)]
-                ) if _is_attribute_property(name, klass):
+            # We are in a class, one remaining valid cases, Klass._attr inside
+            # Klass
+            if not (inside_klass or callee in klass.basenames):
+                # Detect property assignments in the body of the class.
+                # This is acceptable:
+                #
+                # class A:
+                #     b = property(lambda: self._b)
+
+                stmt = node.parent.statement(future=True)
+                if (
+                    isinstance(stmt, nodes.Assign)
+                    and len(stmt.targets) == 1
+                    and isinstance(stmt.targets[0], nodes.AssignName)
+                ):
+                    name = stmt.targets[0].name
+                    if _is_attribute_property(name, klass):
+                        return
+
+                if (
+                    self._is_classmethod(node.frame(future=True))
+                    and self._is_inferred_instance(node.expr, klass)
+                    and self._is_class_attribute(attrname, klass)
+                ):
                     return
 
-            if (
-                self._is_classmethod(node.frame())
-                and self._is_inferred_instance(node.expr, klass)
-                and self._is_class_or_instance_attribute(attrname, klass)
-            ):
-                return
+                licit_protected_member = not attrname.startswith("__")
+                if (
+                    not self.linter.config.check_protected_access_in_special_methods
+                    and licit_protected_member
+                    and self._is_called_inside_special_method(node)
+                ):
+                    return
 
-            licit_protected_member = not attrname.startswith("__")
-            if (
-                not self.linter.config.check_protected_access_in_special_methods
-                and licit_protected_member
-                and self._is_called_inside_special_method(node)
-            ):
-                return
-
-            self.add_message("protected-access", node=node, args=attrname)
+                self.add_message("protected-access", node=node, args=attrname)
 
     @staticmethod
     def _is_called_inside_special_method(node: nodes.NodeNG) -> bool:
         """Returns true if the node is located inside a special (aka dunder) method."""
-        frame_name = node.frame().name
+        frame_name = node.frame(future=True).name
         return frame_name and frame_name in PYMETHODS
 
     def _is_type_self_call(self, expr: nodes.NodeNG) -> bool:
-        match expr:
-            case nodes.Call(func=nodes.Name(name="type"), args=[arg]):
-                return self._is_mandatory_method_param(arg)
-        return False
-
-    def _is_self_class_access(self, expr: nodes.NodeNG) -> bool:
-        match expr:
-            case nodes.Attribute(attrname="__class__", expr=arg):
-                return self._is_mandatory_method_param(arg)
-        return False
+        return (
+            isinstance(expr, nodes.Call)
+            and isinstance(expr.func, nodes.Name)
+            and expr.func.name == "type"
+            and len(expr.args) == 1
+            and self._is_mandatory_method_param(expr.args[0])
+        )
 
     @staticmethod
-    def _is_classmethod(func: nodes.LocalsDictNodeNG) -> bool:
+    def _is_classmethod(func):
         """Check if the given *func* node is a class method."""
+
         return isinstance(func, nodes.FunctionDef) and (
             func.type == "classmethod" or func.name == "__class_getitem__"
         )
 
     @staticmethod
-    def _is_inferred_instance(expr: nodes.NodeNG, klass: nodes.ClassDef) -> bool:
+    def _is_inferred_instance(expr, klass):
         """Check if the inferred value of the given *expr* is an instance of
         *klass*.
         """
+
         inferred = safe_infer(expr)
         if not isinstance(inferred, astroid.Instance):
             return False
+
         return inferred._proxied is klass
 
     @staticmethod
-    def _is_class_or_instance_attribute(name: str, klass: nodes.ClassDef) -> bool:
+    def _is_class_attribute(name, klass):
         """Check if the given attribute *name* is a class or instance member of the
         given *klass*.
 
         Returns ``True`` if the name is a property in the given klass,
         ``False`` otherwise.
         """
-        if utils.is_class_attr(name, klass):
+
+        try:
+            klass.getattr(name)
             return True
+        except astroid.NotFoundError:
+            pass
 
         try:
             klass.instance_attr(name)
@@ -2316,9 +1803,7 @@ a metaclass class method.",
         except astroid.NotFoundError:
             return False
 
-    def _check_accessed_members(
-        self, node: nodes.ClassDef, accessed: dict[str, list[_AccessNodes]]
-    ) -> None:
+    def _check_accessed_members(self, node, accessed):
         """Check that accessed members are defined."""
         excs = ("AttributeError", "Exception", "BaseException")
         for attr, nodes_lst in accessed.items():
@@ -2344,15 +1829,6 @@ a metaclass class method.",
             else:
                 # filter out augment assignment nodes
                 defstmts = [stmt for stmt in defstmts if stmt not in nodes_lst]
-                # filter out bare annotations (self.x: Type) with no value
-                defstmts = [
-                    stmt
-                    for stmt in defstmts
-                    if not (
-                        isinstance(stmt.parent, nodes.AnnAssign)
-                        and stmt.parent.value is None
-                    )
-                ]
                 if not defstmts:
                     # only augment assignment for this node, no-member should be
                     # triggered by the typecheck checker
@@ -2371,33 +1847,14 @@ a metaclass class method.",
                     defstmt = defstmts[0]
                     # check that if the node is accessed in the same method as
                     # it's defined, it's accessed after the initial assignment
-                    frame = defstmt.frame()
+                    frame = defstmt.frame(future=True)
                     lno = defstmt.fromlineno
-                    access_nodes: dict[_AccessNodes, None] = dict.fromkeys(nodes_lst)
                     for _node in nodes_lst:
-                        method = _node.frame()
                         if (
-                            frame.name == "__init__"
-                            and isinstance(method, nodes.FunctionDef)
-                            and method.parent is node
-                        ):
-                            # A method called on self before the assignment does
-                            # not see the attribute either: its call sites in
-                            # __init__ stand in for the accesses made inside it.
-                            access_nodes.update(
-                                dict.fromkeys(
-                                    method_attr
-                                    for method_attr in accessed.get(method.name, ())
-                                    if isinstance(method_attr.parent, nodes.Call)
-                                    and method_attr.parent.func is method_attr
-                                )
-                            )
-                    for _node in access_nodes:
-                        if (
-                            _node.frame() is frame
+                            _node.frame(future=True) is frame
                             and _node.fromlineno < lno
                             and not astroid.are_exclusive(
-                                _node.statement(), defstmt, excs
+                                _node.statement(future=True), defstmt, excs
                             )
                         ):
                             self.add_message(
@@ -2406,9 +1863,7 @@ a metaclass class method.",
                                 args=(attr, lno),
                             )
 
-    def _check_first_arg_for_type(
-        self, node: nodes.FunctionDef, metaclass: bool
-    ) -> None:
+    def _check_first_arg_for_type(self, node, metaclass=0):
         """Check the name of first argument, expect:.
 
         * 'self' for a regular method
@@ -2439,18 +1894,9 @@ a metaclass class method.",
                 self.add_message("bad-staticmethod-argument", args=first, node=node)
                 return
             self._first_attrs[-1] = None
-        elif "builtins.staticmethod" in node.decoratornames():
-            # Check if there is a decorator which is not named `staticmethod`
-            # but is assigned to one.
-            return
         # class / regular method with no args
-        elif not (
-            node.args.args
-            or node.args.posonlyargs
-            or node.args.vararg
-            or node.args.kwarg
-        ):
-            self.add_message("no-method-argument", node=node, args=node.name)
+        elif not node.args.args and not node.args.posonlyargs:
+            self.add_message("no-method-argument", node=node)
         # metaclass
         elif metaclass:
             # metaclass __new__ or classmethod
@@ -2482,16 +1928,9 @@ a metaclass class method.",
             )
         # regular class with regular method without self as argument
         elif first != "self":
-            self.add_message("no-self-argument", node=node, args=node.name)
+            self.add_message("no-self-argument", node=node)
 
-    def _check_first_arg_config(
-        self,
-        first: str | None,
-        config: Sequence[str],
-        node: nodes.FunctionDef,
-        message: str,
-        method_name: str,
-    ) -> None:
+    def _check_first_arg_config(self, first, config, node, message, method_name):
         if first not in config:
             if len(config) == 1:
                 valid = repr(config[0])
@@ -2500,13 +1939,13 @@ a metaclass class method.",
                 valid = f"{valid} or {config[-1]!r}"
             self.add_message(message, args=(method_name, valid), node=node)
 
-    def _check_bases_classes(self, node: nodes.ClassDef) -> None:
+    def _check_bases_classes(self, node):
         """Check that the given class node implements abstract methods from
         base classes.
         """
 
-        def is_abstract(method: nodes.FunctionDef) -> bool:
-            return method.is_abstract(pass_is_abstract=False)  # type: ignore[no-any-return]
+        def is_abstract(method):
+            return method.is_abstract(pass_is_abstract=False)
 
         # check if this class abstract
         if class_is_abstract(node):
@@ -2517,7 +1956,7 @@ a metaclass class method.",
             key=lambda item: item[0],
         )
         for name, method in methods:
-            owner = method.parent.frame()
+            owner = method.parent.frame(future=True)
             if owner is node:
                 continue
             # owner is not this class, it must be a parent class
@@ -2525,13 +1964,7 @@ a metaclass class method.",
             if name in node.locals:
                 # it is redefined as an attribute or with a descriptor
                 continue
-
-            self.add_message(
-                "abstract-method",
-                node=node,
-                args=(name, owner.name, node.name),
-                confidence=INFERENCE,
-            )
+            self.add_message("abstract-method", node=node, args=(name, owner.name))
 
     def _check_init(self, node: nodes.FunctionDef, klass_node: nodes.ClassDef) -> None:
         """Check that the __init__ method call super or ancestors'__init__
@@ -2541,23 +1974,23 @@ a metaclass class method.",
             "super-init-not-called"
         ) and not self.linter.is_message_enabled("non-parent-init-called"):
             return
-        # A stub's __init__ body is `...`: there is no call to look for.
-        if is_in_stub_file(node):
-            return
         to_call = _ancestors_to_call(klass_node)
         not_called_yet = dict(to_call)
         parents_with_called_inits: set[bases.UnboundMethod] = set()
         for stmt in node.nodes_of_class(nodes.Call):
             expr = stmt.func
-            if not (isinstance(expr, nodes.Attribute) and expr.attrname == "__init__"):
+            if not isinstance(expr, nodes.Attribute) or expr.attrname != "__init__":
                 continue
             # skip the test if using super
-            match expr.expr:
-                case nodes.Call(func=nodes.Name(name="super")):
-                    return
+            if (
+                isinstance(expr.expr, nodes.Call)
+                and isinstance(expr.expr.func, nodes.Name)
+                and expr.expr.func.name == "super"
+            ):
+                return
             try:
                 for klass in expr.expr.infer():
-                    if isinstance(klass, util.UninferableBase):
+                    if klass is astroid.Uninferable:
                         continue
                     # The inferred klass can be super(), which was
                     # assigned to a variable and the `__init__`
@@ -2566,19 +1999,21 @@ a metaclass class method.",
                     # base = super()
                     # base.__init__(...)
 
-                    match klass:
-                        case astroid.Instance(
-                            _proxied=nodes.ClassDef(name="super") as p
-                        ) if is_builtin_object(p):
-                            return
-                        case objects.Super():
-                            return
+                    if (
+                        isinstance(klass, astroid.Instance)
+                        and isinstance(klass._proxied, nodes.ClassDef)
+                        and is_builtin_object(klass._proxied)
+                        and klass._proxied.name == "super"
+                    ):
+                        return
+                    if isinstance(klass, astroid.objects.Super):
+                        return
                     try:
                         method = not_called_yet.pop(klass)
                         # Record that the class' init has been called
                         parents_with_called_inits.add(node_frame_class(method))
                     except KeyError:
-                        if klass not in klass_node.ancestors(recurs=False):
+                        if klass not in to_call:
                             self.add_message(
                                 "non-parent-init-called", node=expr, args=klass.name
                             )
@@ -2590,10 +2025,23 @@ a metaclass class method.",
             if node_frame_class(method) in parents_with_called_inits:
                 return
 
-            if utils.is_protocol_class(klass):
+            # Return if klass is protocol
+            if klass.qname() in utils.TYPING_PROTOCOLS:
                 return
 
+            # Return if any of the klass' first-order bases is protocol
+            for base in klass.bases:
+                try:
+                    for inf_base in base.infer():
+                        if inf_base.qname() in utils.TYPING_PROTOCOLS:
+                            return
+                except astroid.InferenceError:
+                    continue
+
             if decorated_with(node, ["typing.overload"]):
+                continue
+            cls = node_frame_class(method)
+            if klass.name == "object" or (cls and cls.name == "object"):
                 continue
             self.add_message(
                 "super-init-not-called",
@@ -2602,12 +2050,7 @@ a metaclass class method.",
                 confidence=INFERENCE,
             )
 
-    def _check_signature(
-        self,
-        method1: nodes.FunctionDef,
-        refmethod: nodes.FunctionDef,
-        cls: nodes.ClassDef,
-    ) -> None:
+    def _check_signature(self, method1, refmethod, class_type, cls):
         """Check that the signature of the two given methods match."""
         if not (
             isinstance(method1, nodes.FunctionDef)
@@ -2633,45 +2076,32 @@ a metaclass class method.",
         # which shouldn't be taken in consideration.
         if is_property_setter(method1):
             return
-        # Ignore overload stubs, only the implementation overrides the method.
-        if is_overload_stub(method1):
-            return
 
         arg_differ_output = _different_parameters(
             refmethod, method1, dummy_parameter_regex=self._dummy_rgx
         )
-
-        class_type = "overriding"
-
         if len(arg_differ_output) > 0:
             for msg in arg_differ_output:
                 if "Number" in msg:
-                    total_args_method1 = _total_parameters(method1.args)
-                    total_args_refmethod = _total_parameters(refmethod.args)
+                    total_args_method1 = len(method1.args.args)
+                    if method1.args.vararg:
+                        total_args_method1 += 1
+                    if method1.args.kwarg:
+                        total_args_method1 += 1
+                    if method1.args.kwonlyargs:
+                        total_args_method1 += len(method1.args.kwonlyargs)
+                    total_args_refmethod = len(refmethod.args.args)
+                    if refmethod.args.vararg:
+                        total_args_refmethod += 1
+                    if refmethod.args.kwarg:
+                        total_args_refmethod += 1
+                    if refmethod.args.kwonlyargs:
+                        total_args_refmethod += len(refmethod.args.kwonlyargs)
                     error_type = "arguments-differ"
-                    refmethod_name = f"{refmethod.parent.frame().name}.{refmethod.name}"
-                    if total_args_refmethod != total_args_method1:
-                        first_arg = (
-                            msg
-                            + f"was {total_args_refmethod} in '{refmethod_name}' and "
-                            f"is now {total_args_method1} in"
-                        )
-                    elif (ref_kinds := _parameter_kinds_summary(refmethod.args)) != (
-                        new_kinds := _parameter_kinds_summary(method1.args)
-                    ):
-                        # The total number of parameters is the same: report how
-                        # the kinds of parameters differ instead.
-                        first_arg = (
-                            f"Kinds of parameters changed from ({ref_kinds}) in "
-                            f"'{refmethod_name}' to ({new_kinds}) in"
-                        )
-                    else:
-                        # Same total and same kinds: only the names differ.
-                        # It is a keyword-only parameter, or a positional one
-                        # hidden from 'arguments-renamed' by '*args'.
-                        first_arg = f"Parameter names differ from '{refmethod_name}' in"
                     msg_args = (
-                        first_arg,
+                        msg
+                        + f"was {total_args_refmethod} in '{refmethod.parent.frame().name}.{refmethod.name}' and "
+                        f"is now {total_args_method1} in",
                         class_type,
                         f"{method1.parent.frame().name}.{method1.name}",
                     )
@@ -2694,14 +2124,11 @@ a metaclass class method.",
             len(method1.args.defaults) < len(refmethod.args.defaults)
             and not method1.args.vararg
         ):
-            class_type = "overridden"
             self.add_message(
                 "signature-differs", args=(class_type, method1.name), node=method1
             )
 
-    def _uses_mandatory_method_param(
-        self, node: nodes.Attribute | nodes.Assign | nodes.AssignAttr
-    ) -> bool:
+    def _uses_mandatory_method_param(self, node):
         """Check that attribute lookup name use first attribute variable name.
 
         Name is `self` for method, `cls` for classmethod and `mcs` for metaclass.
@@ -2718,21 +2145,21 @@ a metaclass class method.",
             first_attr = self._first_attrs[-1]
         else:
             # It's possible the function was already unregistered.
-            match closest_func := utils.get_node_first_ancestor_of_type(
+            closest_func = utils.get_node_first_ancestor_of_type(
                 node, nodes.FunctionDef
-            ):
-                case nodes.FunctionDef(
-                    args=nodes.Arguments(args=[nodes.AssignName(name=first_attr), *_])
-                ) if closest_func.is_bound():
-                    pass
-                case _:
-                    return False
-        # pylint: disable=possibly-used-before-assignment
+            )
+            if closest_func is None:
+                return False
+            if not closest_func.is_bound():
+                return False
+            if not closest_func.args.args:
+                return False
+            first_attr = closest_func.args.args[0].name
         return isinstance(node, nodes.Name) and node.name == first_attr
 
 
 def _ancestors_to_call(
-    klass_node: nodes.ClassDef, method_name: str = "__init__"
+    klass_node: nodes.ClassDef, method="__init__"
 ) -> dict[nodes.ClassDef, bases.UnboundMethod]:
     """Return a dictionary where keys are the list of base classes providing
     the queried method, and so that should/may be called from the method node.
@@ -2740,12 +2167,7 @@ def _ancestors_to_call(
     to_call: dict[nodes.ClassDef, bases.UnboundMethod] = {}
     for base_node in klass_node.ancestors(recurs=False):
         try:
-            init_node = next(base_node.igetattr(method_name))
-            if not isinstance(init_node, astroid.UnboundMethod):
-                continue
-            if init_node.is_abstract():
-                continue
-            to_call[base_node] = init_node
+            to_call[base_node] = next(base_node.igetattr(method))
         except astroid.InferenceError:
             continue
     return to_call

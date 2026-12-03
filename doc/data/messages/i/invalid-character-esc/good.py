@@ -1,1 +1,1 @@
-STRING = "Valid escape character \x1b"
+# This is a placeholder for correct code for this message.

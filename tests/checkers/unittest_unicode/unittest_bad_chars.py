@@ -1,6 +1,6 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 # pylint: disable=redefined-outer-name
 
@@ -29,7 +29,7 @@ def bad_char_file_generator(tmp_path: Path) -> Callable[[str, bool, str], Path]:
     The generator also ensures that file generated is correct
     """
 
-    def encode_without_bom(string: str, encoding: str) -> bytes:
+    def encode_without_bom(string, encoding):
         return pylint.checkers.unicode._encode_without_bom(string, encoding)
 
     # All lines contain a not extra checked invalid character
@@ -37,13 +37,11 @@ def bad_char_file_generator(tmp_path: Path) -> Callable[[str, bool, str], Path]:
         "# Example File containing bad ASCII",
         "# invalid char backspace: \b",
         "# Bad carriage-return \r # not at the end",
-        "# Invalid char sub: \x1a",
-        "# Invalid char esc: \x1b",
+        "# Invalid char sub: \x1A",
+        "# Invalid char esc: \x1B",
     )
 
-    def _bad_char_file_generator(
-        codec: str, add_invalid_bytes: bool, line_ending: str
-    ) -> Path:
+    def _bad_char_file_generator(codec: str, add_invalid_bytes: bool, line_ending: str):
         byte_suffix = b""
         if add_invalid_bytes:
             if codec == "utf-8":
@@ -72,7 +70,7 @@ def bad_char_file_generator(tmp_path: Path) -> Callable[[str, bool, str], Path]:
                     byte_line.decode(codec, "strict")
                 except UnicodeDecodeError as e:
                     raise ValueError(
-                        f"Line {lineno} did raise unexpected error: {byte_line!r}\n{e}"
+                        f"Line {lineno} did raise unexpected error: {byte_line}\n{e}"
                     ) from e
             else:
                 try:
@@ -83,7 +81,7 @@ def bad_char_file_generator(tmp_path: Path) -> Callable[[str, bool, str], Path]:
                     ...
                 else:
                     raise ValueError(
-                        f"Line {lineno} did not raise decode error: {byte_line!r}"
+                        f"Line {lineno} did not raise decode error: {byte_line}"
                     )
 
         file = tmp_path / "bad_chars.py"
@@ -122,7 +120,7 @@ class TestBadCharsChecker(pylint.testutils.CheckerTestCase):
         codec_and_msg: tuple[str, tuple[pylint.testutils.MessageTest]],
         line_ending: str,
         add_invalid_bytes: bool,
-    ) -> None:
+    ):
         """All combinations of bad characters that are accepted by Python at the moment
         are tested in all possible combinations of
           - line ending
@@ -217,9 +215,9 @@ class TestBadCharsChecker(pylint.testutils.CheckerTestCase):
         char: str,
         msg_id: str,
         codec_and_msg: tuple[str, tuple[pylint.testutils.MessageTest]],
-    ) -> None:
+    ):
         """Special test for a file containing chars that lead to
-        Python or Astroid crashes (which causes Pylint to exit early).
+        Python or Astroid crashes (which causes Pylint to exit early)
         """
         codec, start_msg = codec_and_msg
         # Create file that will fail loading in astroid.

@@ -1,53 +1,51 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 # pylint: disable=redefined-outer-name
 
 from __future__ import annotations
 
 import argparse
+import datetime
 import os
 import re
 import sys
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
+from importlib import reload
 from io import StringIO
 from os import chdir, getcwd
 from os.path import abspath, dirname, join, sep
 from pathlib import Path
-from shutil import copy, rmtree
-from unittest import mock
+from shutil import rmtree
 
-import astroid
 import platformdirs
 import pytest
-from astroid import nodes
 from pytest import CaptureFixture
 
-from pylint import checkers, constants, exceptions, interfaces, lint, testutils
+from pylint import checkers, config, exceptions, interfaces, lint, testutils
 from pylint.checkers.utils import only_required_for_messages
 from pylint.constants import (
     MSG_STATE_CONFIDENCE,
     MSG_STATE_SCOPE_CONFIG,
     MSG_STATE_SCOPE_MODULE,
+    OLD_DEFAULT_PYLINT_HOME,
     PYLINT_HOME,
+    USER_HOME,
     _get_pylint_home,
+    _warn_about_old_home,
 )
 from pylint.exceptions import InvalidMessageError
-from pylint.lint import PyLinter, expand_modules
+from pylint.lint import PyLinter
+from pylint.lint.utils import fix_import_path
 from pylint.message import Message
 from pylint.reporters import text
 from pylint.testutils import create_files
 from pylint.testutils._run import _Run as Run
 from pylint.typing import MessageLocationTuple
-from pylint.utils import (
-    FileState,
-    LinterStats,
-    print_full_documentation,
-    tokenize_module,
-)
+from pylint.utils import FileState, print_full_documentation, tokenize_module
 
 if os.name == "java":
     if os.name == "nt":
@@ -61,12 +59,12 @@ else:
 
 
 @contextmanager
-def fake_home() -> Iterator[str]:
+def fake_home() -> Iterator:
     folder = tempfile.mkdtemp("fake-home")
     old_home = os.environ.get(HOME)
     try:
         os.environ[HOME] = folder
-        yield folder
+        yield
     finally:
         os.environ.pop("PYLINTRC", "")
         if old_home is None:
@@ -76,7 +74,7 @@ def fake_home() -> Iterator[str]:
         rmtree(folder, ignore_errors=True)
 
 
-def remove(file: str) -> None:
+def remove(file):
     try:
         os.remove(file)
     except OSError:
@@ -110,16 +108,16 @@ def tempdir() -> Iterator[str]:
 
 
 @pytest.fixture
-def fake_path() -> Iterator[list[str]]:
+def fake_path() -> Iterator[Iterable[str]]:
     orig = list(sys.path)
-    fake = ["1", "2", "3"]
+    fake: Iterable[str] = ["1", "2", "3"]
     sys.path[:] = fake
     yield fake
     sys.path[:] = orig
 
 
-def test_no_args(fake_path: list[str]) -> None:
-    with lint.augmented_sys_path([]):
+def test_no_args(fake_path: list[int]) -> None:
+    with lint.fix_import_path([]):
         assert sys.path == fake_path
     assert sys.path == fake_path
 
@@ -130,14 +128,10 @@ def test_no_args(fake_path: list[str]) -> None:
 def test_one_arg(fake_path: list[str], case: list[str]) -> None:
     with tempdir() as chroot:
         create_files(["a/b/__init__.py"])
-        expected = [join(chroot, "a"), *fake_path]
-
-        extra_sys_paths = [
-            expand_modules.discover_package_path(arg, []) for arg in case
-        ]
+        expected = [join(chroot, "a")] + fake_path
 
         assert sys.path == fake_path
-        with lint.augmented_sys_path(extra_sys_paths):
+        with lint.fix_import_path(case):
             assert sys.path == expected
         assert sys.path == fake_path
 
@@ -151,17 +145,13 @@ def test_one_arg(fake_path: list[str], case: list[str]) -> None:
         ["a", "a/c/__init__.py"],
     ],
 )
-def test_two_similar_args(fake_path: list[str], case: list[str]) -> None:
+def test_two_similar_args(fake_path, case):
     with tempdir() as chroot:
         create_files(["a/b/__init__.py", "a/c/__init__.py"])
-        expected = [join(chroot, "a"), *fake_path]
-
-        extra_sys_paths = [
-            expand_modules.discover_package_path(arg, []) for arg in case
-        ]
+        expected = [join(chroot, "a")] + fake_path
 
         assert sys.path == fake_path
-        with lint.augmented_sys_path(extra_sys_paths):
+        with lint.fix_import_path(case):
             assert sys.path == expected
         assert sys.path == fake_path
 
@@ -174,7 +164,7 @@ def test_two_similar_args(fake_path: list[str], case: list[str]) -> None:
         ["a/b/c", "a", "a/b/c", "a/e", "a"],
     ],
 )
-def test_more_args(fake_path: list[str], case: list[str]) -> None:
+def test_more_args(fake_path, case):
     with tempdir() as chroot:
         create_files(["a/b/c/__init__.py", "a/d/__init__.py", "a/e/f.py"])
         expected = [
@@ -182,23 +172,19 @@ def test_more_args(fake_path: list[str], case: list[str]) -> None:
             for suffix in (sep.join(("a", "b")), "a", sep.join(("a", "e")))
         ] + fake_path
 
-        extra_sys_paths = [
-            expand_modules.discover_package_path(arg, []) for arg in case
-        ]
-
         assert sys.path == fake_path
-        with lint.augmented_sys_path(extra_sys_paths):
+        with lint.fix_import_path(case):
             assert sys.path == expected
         assert sys.path == fake_path
 
 
 @pytest.fixture(scope="module")
-def disable() -> list[str]:
+def disable():
     return ["I"]
 
 
 @pytest.fixture(scope="module")
-def reporter() -> type[testutils.GenericTestReporter]:
+def reporter():
     return testutils.GenericTestReporter
 
 
@@ -222,7 +208,7 @@ def test_pylint_visit_method_taken_in_account(linter: PyLinter) -> None:
         msgs = {"W9999": ("", "custom", "")}
 
         @only_required_for_messages("custom")
-        def visit_class(self, _: nodes.ClassDef) -> None:
+        def visit_class(self, _):
             pass
 
     linter.register_checker(CustomChecker(linter))
@@ -343,27 +329,6 @@ def test_enable_message_block(initialized_linter: PyLinter) -> None:
     assert fs._suppression_mapping["E1101", 110] == 109
 
 
-def test_enable_message_block_sibling_scope(initialized_linter: PyLinter) -> None:
-    """A disable in an ``if`` body must not leak into sibling elif/else blocks.
-
-    Regression test for https://github.com/pylint-dev/pylint/issues/3136.
-    """
-    linter = initialized_linter
-    linter.open()
-    filepath = join(REGRTEST_DATA_DIR, "func_block_disable_msg_scope_3136.py")
-    linter.set_current_module("func_block_disable_msg_scope_3136")
-    astroid = linter.get_ast(filepath, "func_block_disable_msg_scope_3136")
-    linter.file_state = FileState(
-        "func_block_disable_msg_scope_3136", linter.msgs_store, astroid
-    )
-    linter.process_tokens(tokenize_module(astroid))
-    # if-block: disabled by its own pragma (line 12)
-    assert not linter.is_message_enabled("R1708", 13)
-    # elif/else blocks: must still be enabled, the disable does not apply here
-    assert linter.is_message_enabled("R1708", 15)
-    assert linter.is_message_enabled("R1708", 17)
-
-
 def test_enable_by_symbol(initialized_linter: PyLinter) -> None:
     """Messages can be controlled by symbolic names.
 
@@ -444,7 +409,7 @@ def test_set_option_2(initialized_linter: PyLinter) -> None:
 
 def test_enable_checkers(linter: PyLinter) -> None:
     linter.disable("design")
-    assert "design" not in [c.name for c in linter.prepare_checkers()]
+    assert not ("design" in [c.name for c in linter.prepare_checkers()])
     linter.enable("design")
     assert "design" in [c.name for c in linter.prepare_checkers()]
 
@@ -463,30 +428,16 @@ def test_disable_similar(initialized_linter: PyLinter) -> None:
     linter = initialized_linter
     linter.set_option("disable", "RP0801")
     linter.set_option("disable", "R0801")
-    assert "similarities" not in [c.name for c in linter.prepare_checkers()]
+    assert not ("similarities" in [c.name for c in linter.prepare_checkers()])
 
 
-def test_disable_similar_with_reports(initialized_linter: PyLinter) -> None:
-    """Disabling R0801 should exclude the similarities checker even with reports enabled.
-
-    Regression test for https://github.com/pylint-dev/pylint/issues/3443
-    """
-    linter = initialized_linter
-    linter.set_option("reports", True)
-    linter.set_option("disable", "R0801")
-    checker_names = [c.name for c in linter.prepare_checkers()]
-    assert "similarities" not in checker_names
-    # Report-only checkers (no messages) should still be included
-    assert "metrics" in checker_names
-
-
-def test_disable_a_lot(linter: PyLinter) -> None:
+def test_disable_alot(linter: PyLinter) -> None:
     """Check that we disabled a lot of checkers."""
     linter.set_option("reports", False)
     linter.set_option("disable", "R,C,W")
     checker_names = [c.name for c in linter.prepare_checkers()]
     for cname in ("design", "metrics", "similarities"):
-        assert cname not in checker_names, cname
+        assert not (cname in checker_names), cname
 
 
 def test_addmessage(linter: PyLinter) -> None:
@@ -536,60 +487,6 @@ def test_addmessage(linter: PyLinter) -> None:
     )
 
 
-def test_addmessage_preserves_explicit_zero_col_offset(linter: PyLinter) -> None:
-    """An explicit ``col_offset=0`` from the caller must not be overwritten
-    by the node's value (``not 0`` is True so the old falsey check was buggy).
-    """
-    linter.set_reporter(testutils.GenericTestReporter())
-    linter.open()
-    linter.set_current_module("m")
-    module_node = astroid.parse("\n\nfunc(arg)", module_name="m")
-    arg_node = module_node.body[0].value.args[0]  # ``arg`` — col_offset == 5
-    assert arg_node.col_offset != 0  # sanity-check fixture
-    linter.add_message("C0321", node=arg_node, col_offset=0)
-    assert linter.reporter.messages[0].location.column == 0
-
-
-@pytest.mark.parametrize("disabled", [False, True])
-@pytest.mark.parametrize("through_checker", [False, True])
-def test_addmessage_confidence_none_is_deprecated(
-    linter: PyLinter, disabled: bool, through_checker: bool
-) -> None:
-    """Plugins such as pylint-pytest pass ``confidence=None`` (#11530)."""
-    linter.set_reporter(testutils.GenericTestReporter())
-    linter.open()
-    linter.set_current_module("0123")
-    if disabled:
-        linter.disable("line-too-long")
-    emitter: PyLinter | checkers.BaseChecker = linter
-    if through_checker:
-        emitter = next(c for c in linter.get_checkers() if c.name == "format")
-    with pytest.warns(DeprecationWarning, match="confidence=None") as records:
-        emitter.add_message("line-too-long", line=1, args=(1, 2), confidence=None)
-    assert len(records) == 1
-    assert records[0].filename == __file__
-    if disabled:
-        assert not linter.reporter.messages
-    else:
-        assert linter.reporter.messages[0].confidence == interfaces.UNDEFINED
-
-
-def test_add_ignored_message_confidence_none_is_deprecated(
-    initialized_linter: PyLinter,
-) -> None:
-    with pytest.warns(DeprecationWarning, match="confidence=None") as records:
-        initialized_linter.add_ignored_message("line-too-long", line=1, confidence=None)
-    assert records[0].filename == __file__
-
-
-def test_message_confidence_none_is_deprecated() -> None:
-    location = MessageLocationTuple("0123", "0123", "0123", "", 1, 0, None, None)
-    with pytest.warns(DeprecationWarning, match="confidence=None") as records:
-        message = Message("C0301", "line-too-long", location, "msg", None)
-    assert records[0].filename == __file__
-    assert message.confidence == interfaces.UNDEFINED
-
-
 def test_addmessage_invalid(linter: PyLinter) -> None:
     linter.set_reporter(testutils.GenericTestReporter())
     linter.open()
@@ -627,280 +524,6 @@ def test_load_plugin_command_line() -> None:
     sys.path.remove(dummy_plugin_path)
 
 
-@pytest.mark.usefixtures("pop_pylintrc")
-def test_load_plugin_path_manipulation_case_6() -> None:
-    """Case 6 refers to GitHub issue #7264.
-
-    This is where we supply a plugin we want to load on both the CLI and
-    config file, but that plugin is only loadable after the ``init-hook`` in
-    the config file has run. This is not supported, and was previously a silent
-    failure. This test ensures a ``bad-plugin-value`` message is emitted.
-    """
-    dummy_plugin_path = abspath(
-        join(REGRTEST_DATA_DIR, "dummy_plugin", "dummy_plugin.py")
-    )
-    with fake_home() as home_path:
-        # construct a basic rc file that just modifies the path
-        pylintrc_file = join(home_path, "pylintrc")
-        with open(pylintrc_file, "w", encoding="utf8") as out:
-            out.writelines(
-                [
-                    "[MASTER]\n",
-                    f"init-hook=\"import sys; sys.path.append(r'{home_path}')\"\n",
-                    "load-plugins=copy_dummy\n",
-                ]
-            )
-
-        copy(dummy_plugin_path, join(home_path, "copy_dummy.py"))
-
-        # To confirm we won't load this module _without_ the init hook running.
-        assert home_path not in sys.path
-
-        run = Run(
-            [
-                "--rcfile",
-                pylintrc_file,
-                "--load-plugins",
-                "copy_dummy",
-                join(REGRTEST_DATA_DIR, "empty.py"),
-            ],
-            reporter=testutils.GenericTestReporter(),
-            exit=False,
-        )
-        assert run._rcfile == pylintrc_file
-        assert home_path in sys.path
-        # The module should not be loaded
-        assert not any(ch.name == "dummy_plugin" for ch in run.linter.get_checkers())
-
-        # There should be a bad-plugin-message for this module
-        assert len(run.linter.reporter.messages) == 1
-        assert run.linter.reporter.messages[0] == Message(
-            msg_id="E0013",
-            symbol="bad-plugin-value",
-            msg="Plugin 'copy_dummy' is impossible to load, is it installed ? ('No module named 'copy_dummy'')",
-            confidence=interfaces.Confidence(
-                name="UNDEFINED",
-                description="Warning without any associated confidence level.",
-            ),
-            location=MessageLocationTuple(
-                abspath="Command line or configuration file",
-                path="Command line or configuration file",
-                module="Command line or configuration file",
-                obj="",
-                line=1,
-                column=0,
-                end_line=None,
-                end_column=None,
-            ),
-        )
-
-        # Necessary as the executed init-hook modifies sys.path
-        sys.path.remove(home_path)
-
-
-@pytest.mark.usefixtures("pop_pylintrc")
-def test_load_plugin_path_manipulation_case_3() -> None:
-    """Case 3 refers to GitHub issue #7264.
-
-    This is where we supply a plugin we want to load on the CLI only,
-    but that plugin is only loadable after the ``init-hook`` in
-    the config file has run. This is not supported, and was previously a silent
-    failure. This test ensures a ``bad-plugin-value`` message is emitted.
-    """
-    dummy_plugin_path = abspath(
-        join(REGRTEST_DATA_DIR, "dummy_plugin", "dummy_plugin.py")
-    )
-    with fake_home() as home_path:
-        # construct a basic rc file that just modifies the path
-        pylintrc_file = join(home_path, "pylintrc")
-        with open(pylintrc_file, "w", encoding="utf8") as out:
-            out.writelines(
-                [
-                    "[MASTER]\n",
-                    f"init-hook=\"import sys; sys.path.append(r'{home_path}')\"\n",
-                ]
-            )
-
-        copy(dummy_plugin_path, join(home_path, "copy_dummy.py"))
-
-        # To confirm we won't load this module _without_ the init hook running.
-        assert home_path not in sys.path
-
-        run = Run(
-            [
-                "--rcfile",
-                pylintrc_file,
-                "--load-plugins",
-                "copy_dummy",
-                join(REGRTEST_DATA_DIR, "empty.py"),
-            ],
-            reporter=testutils.GenericTestReporter(),
-            exit=False,
-        )
-        assert run._rcfile == pylintrc_file
-        assert home_path in sys.path
-        # The module should not be loaded
-        assert not any(ch.name == "dummy_plugin" for ch in run.linter.get_checkers())
-
-        # There should be a bad-plugin-message for this module
-        assert len(run.linter.reporter.messages) == 1
-        assert run.linter.reporter.messages[0] == Message(
-            msg_id="E0013",
-            symbol="bad-plugin-value",
-            msg="Plugin 'copy_dummy' is impossible to load, is it installed ? ('No module named 'copy_dummy'')",
-            confidence=interfaces.Confidence(
-                name="UNDEFINED",
-                description="Warning without any associated confidence level.",
-            ),
-            location=MessageLocationTuple(
-                abspath="Command line or configuration file",
-                path="Command line or configuration file",
-                module="Command line or configuration file",
-                obj="",
-                line=1,
-                column=0,
-                end_line=None,
-                end_column=None,
-            ),
-        )
-
-        # Necessary as the executed init-hook modifies sys.path
-        sys.path.remove(home_path)
-
-
-@pytest.mark.usefixtures("pop_pylintrc")
-def test_load_plugin_pylintrc_order_independent() -> None:
-    """Test that the init-hook is called independent of the order in a config file.
-
-    We want to ensure that any path manipulation in init hook
-    that means a plugin can load (as per GitHub Issue #7264 Cases 4+7)
-    runs before the load call, regardless of the order of lines in the
-    pylintrc file.
-    """
-    dummy_plugin_path = abspath(
-        join(REGRTEST_DATA_DIR, "dummy_plugin", "dummy_plugin.py")
-    )
-
-    with fake_home() as home_path:
-        copy(dummy_plugin_path, join(home_path, "copy_dummy.py"))
-        # construct a basic rc file that just modifies the path
-        pylintrc_file_before = join(home_path, "pylintrc_before")
-        with open(pylintrc_file_before, "w", encoding="utf8") as out:
-            out.writelines(
-                [
-                    "[MASTER]\n",
-                    f"init-hook=\"import sys; sys.path.append(r'{home_path}')\"\n",
-                    "load-plugins=copy_dummy\n",
-                ]
-            )
-        pylintrc_file_after = join(home_path, "pylintrc_after")
-        with open(pylintrc_file_after, "w", encoding="utf8") as out:
-            out.writelines(
-                [
-                    "[MASTER]\n",
-                    "load-plugins=copy_dummy\n"
-                    f"init-hook=\"import sys; sys.path.append(r'{home_path}')\"\n",
-                ]
-            )
-        for rcfile in (pylintrc_file_before, pylintrc_file_after):
-            # To confirm we won't load this module _without_ the init hook running.
-            assert home_path not in sys.path
-            run = Run(
-                [
-                    "--rcfile",
-                    rcfile,
-                    join(REGRTEST_DATA_DIR, "empty.py"),
-                ],
-                exit=False,
-            )
-            assert (
-                len(
-                    [
-                        ch.name
-                        for ch in run.linter.get_checkers()
-                        if ch.name == "dummy_plugin"
-                    ]
-                )
-                == 2
-            )
-            assert run._rcfile == rcfile
-            assert home_path in sys.path
-
-            # Necessary as the executed init-hook modifies sys.path
-            sys.path.remove(home_path)
-
-
-def test_load_plugin_command_line_before_init_hook() -> None:
-    """Check that the order of 'load-plugins' and 'init-hook' doesn't affect execution."""
-    dummy_plugin_path = abspath(
-        join(REGRTEST_DATA_DIR, "dummy_plugin", "dummy_plugin.py")
-    )
-
-    with fake_home() as home_path:
-        copy(dummy_plugin_path, join(home_path, "copy_dummy.py"))
-        # construct a basic rc file that just modifies the path
-        assert home_path not in sys.path
-        run = Run(
-            [
-                "--load-plugins",
-                "copy_dummy",
-                "--init-hook",
-                f'import sys; sys.path.append(r"{home_path}")',
-                join(REGRTEST_DATA_DIR, "empty.py"),
-            ],
-            exit=False,
-        )
-        assert home_path in sys.path
-        assert (
-            len(
-                [
-                    ch.name
-                    for ch in run.linter.get_checkers()
-                    if ch.name == "dummy_plugin"
-                ]
-            )
-            == 2
-        )
-
-        # Necessary as the executed init-hook modifies sys.path
-        sys.path.remove(home_path)
-
-
-def test_load_plugin_command_line_with_init_hook_command_line() -> None:
-    dummy_plugin_path = abspath(
-        join(REGRTEST_DATA_DIR, "dummy_plugin", "dummy_plugin.py")
-    )
-
-    with fake_home() as home_path:
-        copy(dummy_plugin_path, join(home_path, "copy_dummy.py"))
-        # construct a basic rc file that just modifies the path
-        assert home_path not in sys.path
-        run = Run(
-            [
-                "--init-hook",
-                f'import sys; sys.path.append(r"{home_path}")',
-                "--load-plugins",
-                "copy_dummy",
-                join(REGRTEST_DATA_DIR, "empty.py"),
-            ],
-            exit=False,
-        )
-        assert (
-            len(
-                [
-                    ch.name
-                    for ch in run.linter.get_checkers()
-                    if ch.name == "dummy_plugin"
-                ]
-            )
-            == 2
-        )
-        assert home_path in sys.path
-
-        # Necessary as the executed init-hook modifies sys.path
-        sys.path.remove(home_path)
-
-
 def test_load_plugin_config_file() -> None:
     dummy_plugin_path = join(REGRTEST_DATA_DIR, "dummy_plugin")
     sys.path.append(dummy_plugin_path)
@@ -932,8 +555,6 @@ def test_load_plugin_configuration() -> None:
         ],
         exit=False,
     )
-
-    sys.path.remove(dummy_plugin_path)
     assert run.linter.config.ignore == ["foo", "bar", "bin"]
 
 
@@ -948,7 +569,7 @@ def test_init_hooks_called_before_load_plugins() -> None:
 
 def test_analyze_explicit_script(linter: PyLinter) -> None:
     linter.set_reporter(testutils.GenericTestReporter())
-    linter.check([os.path.join(DATA_DIR, "a_script")])
+    linter.check([os.path.join(DATA_DIR, "ascript")])
     assert len(linter.reporter.messages) == 1
     assert linter.reporter.messages[0] == Message(
         msg_id="C0301",
@@ -959,11 +580,11 @@ def test_analyze_explicit_script(linter: PyLinter) -> None:
             description="Warning without any associated confidence level.",
         ),
         location=MessageLocationTuple(
-            abspath=os.path.join(abspath(dirname(__file__)), "a_script").replace(
-                f"lint{os.path.sep}a_script", f"data{os.path.sep}a_script"
+            abspath=os.path.join(abspath(dirname(__file__)), "ascript").replace(
+                f"lint{os.path.sep}ascript", f"data{os.path.sep}ascript"
             ),
-            path=f"tests{os.path.sep}data{os.path.sep}a_script",
-            module="data.a_script",
+            path=f"tests{os.path.sep}data{os.path.sep}ascript",
+            module="data.ascript",
             obj="",
             line=2,
             column=0,
@@ -982,8 +603,6 @@ def test_full_documentation(linter: PyLinter) -> None:
         # auto-generated text
         "^Pylint global options and switches$",
         "Verbatim name of the checker is ``variables``",
-        # anchor to link to a checker
-        "^\\.\\. _variables-checker:$",
         # messages
         "^:undefined-loop-variable \\(W0631\\): *",
         # options
@@ -994,7 +613,7 @@ def test_full_documentation(linter: PyLinter) -> None:
 
 
 def test_list_msgs_enabled(
-    initialized_linter: PyLinter, capsys: CaptureFixture[str]
+    initialized_linter: PyLinter, capsys: CaptureFixture
 ) -> None:
     linter = initialized_linter
     linter.enable("W0101", scope="package")
@@ -1024,14 +643,126 @@ def pop_pylintrc() -> None:
 
 @pytest.mark.usefixtures("pop_pylintrc")
 def test_pylint_home() -> None:
-    expected = platformdirs.user_cache_dir("pylint")
-    assert constants.PYLINT_HOME == expected
+    uhome = os.path.expanduser("~")
+    if uhome == "~":
+        expected = OLD_DEFAULT_PYLINT_HOME
+    else:
+        expected = platformdirs.user_cache_dir("pylint")
+    assert config.PYLINT_HOME == expected
     assert PYLINT_HOME == expected
 
 
-@mock.patch.dict(os.environ, {"PYLINTHOME": "whatever.d"})
 def test_pylint_home_from_environ() -> None:
-    assert _get_pylint_home() == "whatever.d"
+    try:
+        pylintd = join(tempfile.gettempdir(), OLD_DEFAULT_PYLINT_HOME)
+        os.environ["PYLINTHOME"] = pylintd
+        try:
+            assert _get_pylint_home() == pylintd
+        finally:
+            try:
+                rmtree(pylintd)
+            except FileNotFoundError:
+                pass
+    finally:
+        del os.environ["PYLINTHOME"]
+
+
+def test_warn_about_old_home(capsys: CaptureFixture) -> None:
+    """Test that we correctly warn about old_home."""
+    # Create old home
+    old_home = Path(USER_HOME) / OLD_DEFAULT_PYLINT_HOME
+    old_home.mkdir(parents=True, exist_ok=True)
+
+    # Create spam prevention file
+    ten_years_ago = datetime.datetime.now() - datetime.timedelta(weeks=520)
+    new_prevention_file = Path(PYLINT_HOME) / ten_years_ago.strftime(
+        "pylint_warned_about_old_cache_already_%Y-%m-%d.temp"
+    )
+    with open(new_prevention_file, "w", encoding="utf8") as f:
+        f.write("")
+
+    # Remove current prevention file
+    cur_prevention_file = Path(PYLINT_HOME) / datetime.datetime.now().strftime(
+        "pylint_warned_about_old_cache_already_%Y-%m-%d.temp"
+    )
+    if cur_prevention_file.exists():
+        os.remove(cur_prevention_file)
+
+    _warn_about_old_home(Path(PYLINT_HOME))
+
+    assert not new_prevention_file.exists()
+    assert cur_prevention_file.exists()
+
+    out = capsys.readouterr()
+    assert "PYLINTHOME is now" in out.err
+
+
+@pytest.mark.usefixtures("pop_pylintrc")
+def test_pylintrc() -> None:
+    with fake_home():
+        current_dir = getcwd()
+        chdir(os.path.dirname(os.path.abspath(sys.executable)))
+        try:
+            with pytest.warns(DeprecationWarning):
+                assert config.find_pylintrc() is None
+            os.environ["PYLINTRC"] = join(tempfile.gettempdir(), ".pylintrc")
+            with pytest.warns(DeprecationWarning):
+                assert config.find_pylintrc() is None
+            os.environ["PYLINTRC"] = "."
+            with pytest.warns(DeprecationWarning):
+                assert config.find_pylintrc() is None
+        finally:
+            chdir(current_dir)
+            reload(config)
+
+
+@pytest.mark.usefixtures("pop_pylintrc")
+def test_pylintrc_parentdir() -> None:
+    with tempdir() as chroot:
+
+        create_files(
+            [
+                "a/pylintrc",
+                "a/b/__init__.py",
+                "a/b/pylintrc",
+                "a/b/c/__init__.py",
+                "a/b/c/d/__init__.py",
+                "a/b/c/d/e/.pylintrc",
+            ]
+        )
+        with fake_home():
+            with pytest.warns(DeprecationWarning):
+                assert config.find_pylintrc() is None
+        results = {
+            "a": join(chroot, "a", "pylintrc"),
+            "a/b": join(chroot, "a", "b", "pylintrc"),
+            "a/b/c": join(chroot, "a", "b", "pylintrc"),
+            "a/b/c/d": join(chroot, "a", "b", "pylintrc"),
+            "a/b/c/d/e": join(chroot, "a", "b", "c", "d", "e", ".pylintrc"),
+        }
+        for basedir, expected in results.items():
+            os.chdir(join(chroot, basedir))
+            with pytest.warns(DeprecationWarning):
+                assert config.find_pylintrc() == expected
+
+
+@pytest.mark.usefixtures("pop_pylintrc")
+def test_pylintrc_parentdir_no_package() -> None:
+    with tempdir() as chroot:
+        with fake_home():
+            create_files(["a/pylintrc", "a/b/pylintrc", "a/b/c/d/__init__.py"])
+            with pytest.warns(DeprecationWarning):
+                assert config.find_pylintrc() is None
+            results = {
+                "a": join(chroot, "a", "pylintrc"),
+                "a/b": join(chroot, "a", "b", "pylintrc"),
+                "a/b/c": None,
+                "a/b/c/d": None,
+            }
+            for basedir, expected in results.items():
+                os.chdir(join(chroot, basedir))
+                with pytest.warns(DeprecationWarning):
+                    assert config.find_pylintrc() == expected
 
 
 class _CustomPyLinter(PyLinter):
@@ -1126,9 +857,8 @@ def test_by_module_statement_value(initialized_linter: PyLinter) -> None:
 
     by_module_stats = linter.stats.by_module
     for module, module_stats in by_module_stats.items():
-        linter2 = initialized_linter
-        linter2.stats = LinterStats()
 
+        linter2 = initialized_linter
         if module == "data":
             linter2.check([os.path.join(os.path.dirname(__file__), "data/__init__.py")])
         else:
@@ -1137,64 +867,6 @@ def test_by_module_statement_value(initialized_linter: PyLinter) -> None:
         # Check that the by_module "statement" is equal to the global "statement"
         # computed for that module
         assert module_stats["statement"] == linter2.stats.statement
-
-
-def test_finds_pyi_file() -> None:
-    run = Run(
-        ["--prefer-stubs=y", join(REGRTEST_DATA_DIR, "pyi")],
-        exit=False,
-    )
-    assert run.linter.current_file is not None
-    assert run.linter.current_file.endswith(
-        "a_module_that_we_definitely_dont_use_in_the_functional_tests.pyi"
-    )
-
-
-def test_recursive_finds_pyi_file() -> None:
-    run = Run(
-        [
-            "--recursive",
-            "y",
-            "--prefer-stubs",
-            "y",
-            join(REGRTEST_DATA_DIR, "pyi"),
-        ],
-        exit=False,
-    )
-    assert run.linter.current_file is not None
-    assert run.linter.current_file.endswith(
-        "a_module_that_we_definitely_dont_use_in_the_functional_tests.pyi"
-    )
-
-
-def test_no_false_positive_from_pyi_stub() -> None:
-    run = Run(
-        [
-            "--recursive",
-            "y",
-            "--prefer-stubs",
-            "n",
-            join(REGRTEST_DATA_DIR, "uses_module_with_stub.py"),
-        ],
-        exit=False,
-    )
-    assert not run.linter.stats.by_msg
-
-
-def test_no_false_positive_from_stub_without_implementation() -> None:
-    """A function whose body is only ``...`` is not inferred as returning None.
-
-    https://github.com/pylint-dev/pylint/issues/9354
-    """
-    run = Run(
-        [
-            "--recursive",
-            "y",
-            join(REGRTEST_DATA_DIR, "uses_stub_without_implementation.py"),
-        ],
-        exit=False,
-    )
-    assert not run.linter.stats.by_msg
 
 
 @pytest.mark.parametrize(
@@ -1208,7 +880,7 @@ def test_no_false_positive_from_stub_without_implementation() -> None:
         ("--ignore-paths", ".*ignored.*/failing.*"),
     ],
 )
-def test_recursive_ignore(ignore_parameter: str, ignore_parameter_value: str) -> None:
+def test_recursive_ignore(ignore_parameter, ignore_parameter_value) -> None:
     run = Run(
         [
             "--recursive",
@@ -1238,165 +910,24 @@ def test_recursive_ignore(ignore_parameter: str, ignore_parameter_value: str) ->
     ):
         module = os.path.abspath(join(REGRTEST_DATA_DIR, *regrtest_data_module))
     assert module in linted_file_paths
-    # We lint the modules in `regrtest` in other tests as well. Prevent test pollution by
-    # explicitly clearing the astroid caches.
-    astroid.MANAGER.clear_cache()
-
-
-def test_source_roots_globbing() -> None:
-    run = Run(
-        [
-            "--source-roots",
-            join(REGRTEST_DATA_DIR, "pep420", "basic", "*"),
-            join(REGRTEST_DATA_DIR, "pep420", "basic", "project"),
-        ],
-        exit=False,
-    )
-    assert run.linter.config.source_roots == [
-        join(REGRTEST_DATA_DIR, "pep420", "basic", "project")
-    ]
-
-
-def test_recursive_implicit_namespace() -> None:
-    run = Run(
-        [
-            "--verbose",
-            "--recursive",
-            "y",
-            "--source-roots",
-            join(REGRTEST_DATA_DIR, "pep420", "basic", "project"),
-            join(REGRTEST_DATA_DIR, "pep420", "basic"),
-        ],
-        exit=False,
-    )
-    assert run.linter.file_state.base_name == "namespace.package"
-
-
-def test_recursive_implicit_namespace_wrapper() -> None:
-    run = Run(
-        [
-            "--recursive",
-            "y",
-            "--source-roots",
-            join(REGRTEST_DATA_DIR, "pep420", "wrapper", "project"),
-            join(REGRTEST_DATA_DIR, "pep420", "wrapper"),
-        ],
-        exit=False,
-    )
-    run.linter.set_reporter(testutils.GenericTestReporter())
-    run.linter.check([join(REGRTEST_DATA_DIR, "pep420", "wrapper")])
-    assert run.linter.reporter.messages == []
-
-
-def test_globbing() -> None:
-    run = Run(
-        [
-            "--verbose",
-            "--source-roots",
-            join(REGRTEST_DATA_DIR, "pep420", "basic", "project"),
-            join(REGRTEST_DATA_DIR, "pep420", "basic", "project", "**", "__init__.py"),
-        ],
-        exit=False,
-    )
-    assert run.linter.file_state.base_name == "namespace.package.__init__"
-
-
-def test_relative_imports(initialized_linter: PyLinter) -> None:
-    """Regression test for https://github.com/pylint-dev/pylint/issues/3651."""
-    linter = initialized_linter
-    with tempdir() as tmpdir:
-        create_files(["x/y/__init__.py", "x/y/one.py", "x/y/two.py"], tmpdir)
-        with open("x/y/__init__.py", "w", encoding="utf-8") as f:
-            f.write("""
-\"\"\"Module x.y\"\"\"
-from .one import ONE
-from .two import TWO
-""")
-        with open("x/y/one.py", "w", encoding="utf-8") as f:
-            f.write("""
-\"\"\"Module x.y.one\"\"\"
-ONE = 1
-""")
-        with open("x/y/two.py", "w", encoding="utf-8") as f:
-            f.write("""
-\"\"\"Module x.y.two\"\"\"
-from .one import ONE
-TWO = ONE + ONE
-""")
-        linter.check(["x/y"])
-    assert not linter.stats.by_msg
 
 
 def test_import_sibling_module_from_namespace(initialized_linter: PyLinter) -> None:
     """If the parent directory above `namespace` is on sys.path, ensure that
-    modules under `namespace` can import each other without raising `import-error`.
-    """
+    modules under `namespace` can import each other without raising `import-error`."""
     linter = initialized_linter
     with tempdir() as tmpdir:
         create_files(["namespace/submodule1.py", "namespace/submodule2.py"])
         second_path = Path("namespace/submodule2.py")
         with open(second_path, "w", encoding="utf-8") as f:
-            f.write("""\"\"\"This module imports submodule1.\"\"\"
+            f.write(
+                """\"\"\"This module imports submodule1.\"\"\"
 import submodule1
 print(submodule1)
-""")
+"""
+            )
         os.chdir("namespace")
-        extra_sys_paths = [expand_modules.discover_package_path(tmpdir, [])]
-
         # Add the parent directory to sys.path
-        with lint.augmented_sys_path(extra_sys_paths):
+        with fix_import_path([tmpdir]):
             linter.check(["submodule2.py"])
     assert not linter.stats.by_msg
-
-
-def test_lint_namespace_package_under_dir(initialized_linter: PyLinter) -> None:
-    """Regression test for https://github.com/pylint-dev/pylint/issues/1667."""
-    linter = initialized_linter
-    with tempdir():
-        create_files(["outer/namespace/__init__.py", "outer/namespace/module.py"])
-        linter.check(["outer.namespace"])
-    assert not linter.stats.by_msg
-
-
-def test_lint_namespace_package_under_dir_on_path(initialized_linter: PyLinter) -> None:
-    """If the directory above a namespace package is on sys.path,
-    the namespace module under it is linted.
-    """
-    linter = initialized_linter
-    with tempdir() as tmpdir:
-        create_files(["namespace_on_path/submodule1.py"])
-        os.chdir(tmpdir)
-        extra_sys_paths = [expand_modules.discover_package_path(tmpdir, [])]
-        with lint.augmented_sys_path(extra_sys_paths):
-            linter.check(["namespace_on_path"])
-    assert linter.file_state.base_name == "namespace_on_path"
-
-
-def test_pragma_line_number_is_reset_between_modules(tmp_path: Path) -> None:
-    """A pragma in one module must not change message locations in the next.
-
-    Regression test for https://github.com/pylint-dev/pylint/pull/11176#issuecomment-5084749143
-    """
-    pragma_module = tmp_path / "with_pragma.py"
-    pragma_module.write_text(
-        '"""Short module with an unneeded pragma."""\n'
-        "# pylint: disable=too-many-lines\n",
-        encoding="utf-8",
-    )
-    long_module = tmp_path / "long_module.py"
-    long_module.write_text(
-        '"""Long module without any pragma."""\n' + "A = 1\n" * 10, encoding="utf-8"
-    )
-    reporter = testutils.GenericTestReporter()
-    linter = PyLinter()
-    linter.set_reporter(reporter)
-    checkers.initialize(linter)
-    linter.config.max_module_lines = 5
-    linter.config.persistent = 0
-    linter.disable("all")
-    linter.enable("too-many-lines")
-    linter.open()
-    linter.check([str(pragma_module), str(long_module)])
-    assert [(m.symbol, m.module, m.line) for m in reporter.messages] == [
-        ("too-many-lines", "long_module", 1)
-    ]

@@ -1,6 +1,6 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 """Basic checker for Python code."""
 
@@ -14,11 +14,10 @@ import sys
 from collections.abc import Iterable
 from enum import Enum, auto
 from re import Pattern
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Tuple
 
 import astroid
-from astroid import bases, nodes, util
-from astroid.typing import InferenceResult
+from astroid import nodes
 
 from pylint import constants, interfaces
 from pylint.checkers import utils
@@ -35,37 +34,17 @@ from pylint.typing import Options
 if TYPE_CHECKING:
     from pylint.lint.pylinter import PyLinter
 
-_BadNamesTuple = tuple[nodes.NodeNG, str, str, interfaces.Confidence]
+_BadNamesTuple = Tuple[nodes.NodeNG, str, str, interfaces.Confidence]
 
 # Default patterns for name types that do not have styles
 DEFAULT_PATTERNS = {
     "typevar": re.compile(
-        r"^_{0,2}(?!T[A-Z])(?:[A-Z]+|(?:[A-Z]+[a-z0-9]+)+(?:T)?(?<!Type))(?:_co(?:ntra)?)?$"
-    ),
-    "paramspec": re.compile(r"^_{0,2}(?:[A-Z]+|(?:[A-Z]+[a-z0-9]+)+(?:P)?(?<!Type))$"),
-    "typevartuple": re.compile(
-        r"^_{0,2}(?:[A-Z]+|(?:[A-Z]+[a-z0-9]+)+(?:Ts)?(?<!Type))$"
-    ),
-    "typealias": re.compile(
-        r"^_{0,2}(?!T[A-Z]|Type)[A-Z]+[a-z0-9]+(?:[A-Z][a-z0-9]+)*$"
-    ),
+        r"^_{0,2}(?:[^\W\da-z_]+|(?:[^\W\da-z_]+[^\WA-Z_]+)+T?(?<!Type))(?:_co(?:ntra)?)?$"
+    )
 }
 
 BUILTIN_PROPERTY = "builtins.property"
-TYPE_VAR_QNAMES = {
-    "typevar": {
-        "typing.TypeVar",
-        "typing_extensions.TypeVar",
-    },
-    "paramspec": {
-        "typing.ParamSpec",
-        "typing_extensions.ParamSpec",
-    },
-    "typevartuple": {
-        "typing.TypeVarTuple",
-        "typing_extensions.TypeVarTuple",
-    },
-}
+TYPING_TYPE_VAR_QNAME = "typing.TypeVar"
 
 
 class TypeVarVariance(Enum):
@@ -73,7 +52,6 @@ class TypeVarVariance(Enum):
     covariant = auto()
     contravariant = auto()
     double_variant = auto()
-    inferred = auto()
 
 
 def _get_properties(config: argparse.Namespace) -> tuple[set[str], set[str]]:
@@ -101,7 +79,7 @@ def _redefines_import(node: nodes.AssignName) -> bool:
     current = node
     while current and not isinstance(current.parent, nodes.ExceptHandler):
         current = current.parent
-    if not (current and utils.error_of_type(current.parent, ImportError)):
+    if not current or not utils.error_of_type(current.parent, ImportError):
         return False
     try_block = current.parent.parent
     for import_node in try_block.nodes_of_class((nodes.ImportFrom, nodes.Import)):
@@ -111,42 +89,6 @@ def _redefines_import(node: nodes.AssignName) -> bool:
                     return True
             elif name == node.name:
                 return True
-    return False
-
-
-def _is_dunder_main_test(test: nodes.NodeNG) -> bool:
-    """Detect a ``__name__ == "__main__"`` comparison (in either order)."""
-    if not isinstance(test, nodes.Compare) or [op for op, _ in test.ops] != ["=="]:
-        return False
-    operands = [test.left, test.ops[0][1]]
-    has_name = any(
-        isinstance(operand, nodes.Name) and operand.name == "__name__"
-        for operand in operands
-    )
-    has_main = any(
-        isinstance(operand, nodes.Const) and operand.value == "__main__"
-        for operand in operands
-    )
-    return has_name and has_main
-
-
-def _in_dunder_main_block(node: nodes.AssignName) -> bool:
-    """Detect that the given node is assigned in an
-    ``if __name__ == "__main__":`` block.
-
-    Returns True if the node is in the body of such a block, False otherwise.
-    """
-    child = node
-    parent = node.parent
-    while parent is not None and not isinstance(parent, nodes.Module):
-        if (
-            isinstance(parent, nodes.If)
-            and _is_dunder_main_test(parent.test)
-            and child in parent.body
-        ):
-            return True
-        child = parent
-        parent = parent.parent
     return False
 
 
@@ -198,7 +140,7 @@ def _is_multi_naming_match(
         match is not None
         and match.lastgroup is not None
         and match.lastgroup not in EXEMPT_NAME_CATEGORIES
-        and not (node_type == "method" and confidence == interfaces.INFERENCE_FAILURE)
+        and (node_type != "method" or confidence != interfaces.INFERENCE_FAILURE)
     )
 
 
@@ -384,9 +326,9 @@ class NameChecker(_BasicChecker):
         for all_groups in self._bad_names.values():
             if len(all_groups) < 2:
                 continue
-            groups: collections.defaultdict[int, list[list[_BadNamesTuple]]] = (
-                collections.defaultdict(list)
-            )
+            groups: collections.defaultdict[
+                int, list[list[_BadNamesTuple]]
+            ] = collections.defaultdict(list)
             min_warnings = sys.maxsize
             prevalent_group, _ = max(all_groups.items(), key=lambda item: len(item[1]))
             for group in all_groups.values():
@@ -411,9 +353,7 @@ class NameChecker(_BasicChecker):
     def visit_classdef(self, node: nodes.ClassDef) -> None:
         self._check_name("class", node.name, node)
         for attr, anodes in node.instance_attrs.items():
-            if not any(
-                node.instance_attr_ancestors(attr)
-            ) and not utils.is_assign_name_annotated_with(anodes[0], "Final"):
+            if not any(node.instance_attr_ancestors(attr)):
                 self._check_name("attr", attr, anodes[0])
 
     @utils.only_required_for_messages("disallowed-name", "invalid-name")
@@ -422,11 +362,11 @@ class NameChecker(_BasicChecker):
         # of a base class method.
         confidence = interfaces.HIGH
         if node.is_method():
-            if utils.overrides_a_method(node.parent.frame(), node.name):
+            if utils.overrides_a_method(node.parent.frame(future=True), node.name):
                 return
             confidence = (
                 interfaces.INFERENCE
-                if utils.has_known_bases(node.parent.frame())
+                if utils.has_known_bases(node.parent.frame(future=True))
                 else interfaces.INFERENCE_FAILURE
             )
 
@@ -443,6 +383,11 @@ class NameChecker(_BasicChecker):
 
     visit_asyncfunctiondef = visit_functiondef
 
+    @utils.only_required_for_messages("disallowed-name", "invalid-name")
+    def visit_global(self, node: nodes.Global) -> None:
+        for name in node.names:
+            self._check_name("const", name, node)
+
     @utils.only_required_for_messages(
         "disallowed-name",
         "invalid-name",
@@ -450,229 +395,76 @@ class NameChecker(_BasicChecker):
         "typevar-double-variance",
         "typevar-name-mismatch",
     )
-    def visit_assignname(  # pylint: disable=too-many-branches,too-many-statements
-        self, node: nodes.AssignName
-    ) -> None:
+    def visit_assignname(self, node: nodes.AssignName) -> None:
         """Check module level assigned names."""
-        frame = node.frame()
+        frame = node.frame(future=True)
         assign_type = node.assign_type()
 
         # Check names defined in comprehensions
         if isinstance(assign_type, nodes.Comprehension):
             self._check_name("inlinevar", node.name, node)
 
-        elif isinstance(assign_type, nodes.TypeVar):
-            self._check_name("typevar", node.name, node)
-
-        elif isinstance(assign_type, nodes.ParamSpec):
-            self._check_name("paramspec", node.name, node)
-
-        elif isinstance(assign_type, nodes.TypeVarTuple):
-            self._check_name("typevartuple", node.name, node)
-
-        elif isinstance(assign_type, nodes.TypeAlias):
-            self._check_name("typealias", node.name, node)
-
         # Check names defined in module scope
         elif isinstance(frame, nodes.Module):
-            # Check names defined in AnnAssign nodes
-            if isinstance(assign_type, nodes.AnnAssign) and self._assigns_typealias(
-                assign_type.annotation
-            ):
-                self._check_name("typealias", node.name, node)
-
             # Check names defined in Assign nodes
-            elif isinstance(assign_type, (nodes.Assign, nodes.AnnAssign)):
-                inferred_assign_type = (
-                    utils.safe_infer(assign_type.value) if assign_type.value else None
-                )
+            if isinstance(assign_type, nodes.Assign):
+                inferred_assign_type = utils.safe_infer(assign_type.value)
 
-                # Check TypeVar's and TypeAliases assigned alone or in tuple assignment
-                if isinstance(node.parent, nodes.Assign) and isinstance(
-                    assign_type.targets[0], nodes.AssignName
+                # Check TypeVar's assigned alone or in tuple assignment
+                if isinstance(node.parent, nodes.Assign) and self._assigns_typevar(
+                    assign_type.value
                 ):
-                    if typevar_node_type := self._assigns_typevar(assign_type.value):
-                        self._check_name(
-                            typevar_node_type, assign_type.targets[0].name, node
-                        )
-                        return
-                    if self._assigns_typealias(assign_type.value):
-                        self._check_name("typealias", assign_type.targets[0].name, node)
-                        return
-
-                if (
+                    self._check_name("typevar", assign_type.targets[0].name, node)
+                elif (
                     isinstance(node.parent, nodes.Tuple)
                     and isinstance(assign_type.value, nodes.Tuple)
                     # protect against unbalanced tuple unpacking
                     and node.parent.elts.index(node) < len(assign_type.value.elts)
+                    and self._assigns_typevar(
+                        assign_type.value.elts[node.parent.elts.index(node)]
+                    )
                 ):
-                    assigner = assign_type.value.elts[node.parent.elts.index(node)]
-                    if typevar_node_type := self._assigns_typevar(assigner):
-                        self._check_name(
-                            typevar_node_type,
-                            assign_type.targets[0]
-                            .elts[node.parent.elts.index(node)]
-                            .name,
-                            node,
-                        )
-                        return
-                    if self._assigns_typealias(assigner):
-                        self._check_name(
-                            "typealias",
-                            assign_type.targets[0]
-                            .elts[node.parent.elts.index(node)]
-                            .name,
-                            node,
-                        )
-                        return
-
-                elif inferred_assign_type in (None, util.Uninferable):
-                    return
+                    self._check_name(
+                        "typevar",
+                        assign_type.targets[0].elts[node.parent.elts.index(node)].name,
+                        node,
+                    )
 
                 # Check classes (TypeVar's are classes so they need to be excluded first)
-                elif self._should_check_class_regex(inferred_assign_type):
+                elif isinstance(inferred_assign_type, nodes.ClassDef):
                     self._check_name("class", node.name, node)
 
-                # Preserve the constant naming style when aliasing an external
-                # callable whose own name is all caps (for example XML = ElementTree.XML).
-                elif (
-                    isinstance(inferred_assign_type, nodes.FunctionDef)
-                    and inferred_assign_type.name == node.name
-                    and self._name_regexps["const"].match(node.name) is not None
+                # Don't emit if the name redefines an import in an ImportError except handler.
+                elif not _redefines_import(node) and isinstance(
+                    inferred_assign_type, nodes.Const
                 ):
                     self._check_name("const", node.name, node)
-
-                # Don't emit if the name redefines an import in an ImportError except handler
-                # nor any other reassignment.
-                elif (
-                    not (redefines_import := _redefines_import(node))
-                    and not isinstance(
-                        inferred_assign_type, (nodes.FunctionDef, nodes.Lambda)
-                    )
-                    and not utils.is_reassigned_before_current(node, node.name)
-                    and not utils.is_reassigned_after_current(node, node.name)
-                    and not utils.get_node_first_ancestor_of_type(
-                        node, (nodes.For, nodes.While)
-                    )
-                ):
-                    if not self._meets_exception_for_non_consts(
-                        inferred_assign_type, node.name
-                    ):
-                        node_type = (
-                            self._name_type_in_main_block(node)
-                            if _in_dunder_main_block(node)
-                            else "const"
-                        )
-                        self._check_name(node_type, node.name, node)
-                else:
-                    node_type = "variable"
-                    iattrs = tuple(node.frame().igetattr(node.name))
-                    if (
-                        util.Uninferable in iattrs
-                        and self._name_regexps["const"].match(node.name) is not None
-                    ):
-                        return
-                    # Do the exclusive assignment analysis on attrs, not iattrs.
-                    # iattrs locations could be anywhere (inference result).
-                    attrs = tuple(node.frame().getattr(node.name))
-                    if len(attrs) > 1 and all(
-                        astroid.are_exclusive(*combo)
-                        for combo in itertools.combinations(attrs, 2)
-                    ):
-                        node_type = "const"
-                    if not self._meets_exception_for_non_consts(
-                        inferred_assign_type, node.name
-                    ):
-                        if node_type == "const" and _in_dunder_main_block(node):
-                            node_type = self._name_type_in_main_block(node)
-                        self._check_name(
-                            node_type,
-                            node.name,
-                            node,
-                            disallowed_check_only=redefines_import,
-                        )
+            # Check names defined in AnnAssign nodes
+            elif isinstance(
+                assign_type, nodes.AnnAssign
+            ) and utils.is_assign_name_annotated_with(node, "Final"):
+                self._check_name("const", node.name, node)
 
         # Check names defined in function scopes
         elif isinstance(frame, nodes.FunctionDef):
             # global introduced variable aren't in the function locals
             if node.name in frame and node.name not in frame.argnames():
                 if not _redefines_import(node):
-                    if isinstance(
-                        assign_type, nodes.AnnAssign
-                    ) and self._assigns_typealias(assign_type.annotation):
-                        self._check_name("typealias", node.name, node)
-                    else:
-                        self._check_name("variable", node.name, node)
+                    self._check_name("variable", node.name, node)
 
         # Check names defined in class scopes
-        elif isinstance(frame, nodes.ClassDef) and not any(
-            frame.local_attr_ancestors(node.name)
-        ):
-            if isinstance(assign_type, nodes.AnnAssign) and self._assigns_typealias(
-                assign_type.annotation
-            ):
-                self._check_name("typealias", node.name, node)
-            elif isinstance(node.parent, nodes.Assign) and (
-                typevar_node_type := self._assigns_typevar(assign_type.value)
-            ):
-                self._check_name(typevar_node_type, node.name, node)
-            elif utils.is_assign_name_annotated_with_class_var_typing_name(
-                node, "Final"
-            ):
-                self._check_name("class_const", node.name, node)
-            elif utils.is_assign_name_annotated_with(node, "Final"):
-                if frame.is_dataclass:
-                    self._check_name("class_attribute", node.name, node)
+        elif isinstance(frame, nodes.ClassDef):
+            if not list(frame.local_attr_ancestors(node.name)):
+                for ancestor in frame.ancestors():
+                    if (
+                        ancestor.name == "Enum"
+                        and ancestor.root().name == "enum"
+                        or utils.is_assign_name_annotated_with(node, "Final")
+                    ):
+                        self._check_name("class_const", node.name, node)
+                        break
                 else:
-                    self._check_name("class_const", node.name, node)
-            elif utils.is_enum_member(node):
-                self._check_name("class_const", node.name, node)
-            else:
-                self._check_name("class_attribute", node.name, node)
-
-    def _name_type_in_main_block(self, node: nodes.AssignName) -> str:
-        """Name type to check a name assigned in an ``if __name__ == "__main__":``
-        block against.
-
-        Such a block reads like a script body, so a name there may legitimately
-        follow either the constant or the variable naming style. Returning the
-        style the name already conforms to lets both pass, and reports the name
-        against the variable style when it conforms to neither.
-        """
-        if self._name_regexps["const"].match(node.name) is not None:
-            return "const"
-        return "variable"
-
-    def _meets_exception_for_non_consts(
-        self, inferred_assign_type: InferenceResult | None, name: str
-    ) -> bool:
-        if isinstance(inferred_assign_type, nodes.Const):
-            return False
-        regexp = self._name_regexps["variable"]
-        return regexp.match(name) is not None
-
-    def _should_check_class_regex(
-        self, inferred_assign_type: InferenceResult | None
-    ) -> bool:
-        if isinstance(inferred_assign_type, nodes.ClassDef):
-            return True
-        if isinstance(inferred_assign_type, bases.Instance):
-            if "EnumMeta" in {
-                ancestor.name for ancestor in utils.safe_mro(inferred_assign_type)
-            }:
-                return True
-            # The functional syntax `X = TypedDict("X", {...})` defines a new type,
-            # and is inferred as an instance of `TypedDict` itself. Instantiating a
-            # `TypedDict` subclass only builds a value, so its name is not a class
-            # name.
-            if inferred_assign_type._proxied.name == "TypedDict":
-                return True
-        if (
-            isinstance(inferred_assign_type, nodes.FunctionDef)
-            and inferred_assign_type.qname() == "typing.Annotated"
-        ):
-            return True
-        return False
+                    self._check_name("class_attribute", node.name, node)
 
     def _recursive_check_names(self, args: list[nodes.AssignName]) -> None:
         """Check names in a possibly recursive list <arg>."""
@@ -725,7 +517,6 @@ class NameChecker(_BasicChecker):
         name: str,
         node: nodes.NodeNG,
         confidence: interfaces.Confidence = interfaces.HIGH,
-        disallowed_check_only: bool = False,
     ) -> None:
         """Check for a name using the type's regexp."""
 
@@ -740,9 +531,7 @@ class NameChecker(_BasicChecker):
             return
         if self._name_disallowed_by_regex(name=name):
             self.linter.stats.increase_bad_name(node_type, 1)
-            self.add_message(
-                "disallowed-name", node=node, args=name, confidence=interfaces.HIGH
-            )
+            self.add_message("disallowed-name", node=node, args=name)
             return
         regexp = self._name_regexps[node_type]
         match = regexp.match(name)
@@ -754,11 +543,7 @@ class NameChecker(_BasicChecker):
             warnings = bad_name_group.setdefault(match.lastgroup, [])  # type: ignore[union-attr, arg-type]
             warnings.append((node, node_type, name, confidence))
 
-        if (
-            match is None
-            and not disallowed_check_only
-            and not _should_exempt_from_invalid_name(node)
-        ):
+        if match is None and not _should_exempt_from_invalid_name(node):
             self._raise_name_warning(None, node, node_type, name, confidence)
 
         # Check TypeVar names for variance suffixes
@@ -766,67 +551,31 @@ class NameChecker(_BasicChecker):
             self._check_typevar(name, node)
 
     @staticmethod
-    def _assigns_typevar(node: nodes.NodeNG | None) -> str | None:
-        """Check if a node is assigning a TypeVar and return TypeVar type."""
-        if isinstance(node, nodes.Call):
+    def _assigns_typevar(node: nodes.NodeNG | None) -> bool:
+        """Check if a node is assigning a TypeVar."""
+        if isinstance(node, astroid.Call):
             inferred = utils.safe_infer(node.func)
-            if isinstance(inferred, nodes.ClassDef):
-                qname = inferred.qname()
-                for typevar_node_typ, qnames in TYPE_VAR_QNAMES.items():
-                    if qname in qnames:
-                        return typevar_node_typ
-        return None
-
-    @staticmethod
-    def _assigns_typealias(node: nodes.NodeNG | None) -> bool:
-        """Check if a node is assigning a TypeAlias."""
-        inferred = utils.safe_infer(node)
-        if isinstance(inferred, (nodes.ClassDef, bases.UnionType)):
-            qname = inferred.qname()
-            if qname == "typing.TypeAlias":
-                return True
-            if qname in {".Union", "builtins.Union", "builtins.UnionType"}:
-                # Union is a special case because it can be used as a type alias
-                # or as a type annotation. We only want to check the former.
-                assert node is not None
-                return not isinstance(node.parent, nodes.AnnAssign)
-        elif isinstance(inferred, bases.Instance):
-            # A 'type' statement or a 'TypeAliasType()' call. Used as an
-            # annotation, it is the type of a variable, not a new type alias.
-            if inferred.qname() == "typing.TypeAliasType":
-                assert node is not None
-                return not (
-                    isinstance(node.parent, nodes.AnnAssign)
-                    and node.parent.annotation is node
-                )
-        elif isinstance(inferred, nodes.FunctionDef):
-            # TODO: when py3.12 is minimum, remove this condition
-            # TypeAlias became a class in python 3.12
-            if inferred.qname() == "typing.TypeAlias":
+            if (
+                isinstance(inferred, astroid.ClassDef)
+                and inferred.qname() == TYPING_TYPE_VAR_QNAME
+            ):
                 return True
         return False
 
     def _check_typevar(self, name: str, node: nodes.AssignName) -> None:
         """Check for TypeVar lint violations."""
-        variance: TypeVarVariance = TypeVarVariance.invariant
-        match node.parent:
-            case nodes.Assign():
-                keywords = node.assign_type().value.keywords
-                args = node.assign_type().value.args
-            case nodes.Tuple():
-                keywords = (
-                    node.assign_type().value.elts[node.parent.elts.index(node)].keywords
-                )
-                args = node.assign_type().value.elts[node.parent.elts.index(node)].args
-            case _:  # PEP 695 generic type nodes
-                keywords = ()
-                args = ()
-                variance = TypeVarVariance.inferred
+        if isinstance(node.parent, nodes.Assign):
+            keywords = node.assign_type().value.keywords
+            args = node.assign_type().value.args
+        elif isinstance(node.parent, nodes.Tuple):
+            keywords = (
+                node.assign_type().value.elts[node.parent.elts.index(node)].keywords
+            )
+            args = node.assign_type().value.elts[node.parent.elts.index(node)].args
 
+        variance = TypeVarVariance.invariant
         name_arg = None
         for kw in keywords:
-            if not isinstance(kw.value, nodes.Const):
-                continue
             if variance == TypeVarVariance.double_variant:
                 pass
             elif kw.arg == "covariant" and kw.value.value:
@@ -841,54 +590,51 @@ class NameChecker(_BasicChecker):
                     if variance != TypeVarVariance.covariant
                     else TypeVarVariance.double_variant
                 )
-            if kw.arg == "name":
+
+            if kw.arg == "name" and isinstance(kw.value, nodes.Const):
                 name_arg = kw.value.value
 
         if name_arg is None and args and isinstance(args[0], nodes.Const):
             name_arg = args[0].value
 
-        match variance:
-            case TypeVarVariance.inferred:
-                # Ignore variance check for PEP 695 type parameters.
-                # The variance is inferred by the type checker.
-                # Adding _co or _contra suffix can help to reason about TypeVar.
-                pass
-            case TypeVarVariance.double_variant:
-                self.add_message(
-                    "typevar-double-variance",
-                    node=node,
-                    confidence=interfaces.INFERENCE,
-                )
-                self.add_message(
-                    "typevar-name-incorrect-variance",
-                    node=node,
-                    args=("",),
-                    confidence=interfaces.INFERENCE,
-                )
-            case TypeVarVariance.covariant if not name.endswith("_co"):
-                suggest_name = f"{re.sub('_contra$', '', name)}_co"
-                self.add_message(
-                    "typevar-name-incorrect-variance",
-                    node=node,
-                    args=(f'. "{name}" is covariant, use "{suggest_name}" instead'),
-                    confidence=interfaces.INFERENCE,
-                )
-            case TypeVarVariance.contravariant if not name.endswith("_contra"):
-                suggest_name = f"{re.sub('_co$', '', name)}_contra"
-                self.add_message(
-                    "typevar-name-incorrect-variance",
-                    node=node,
-                    args=(f'. "{name}" is contravariant, use "{suggest_name}" instead'),
-                    confidence=interfaces.INFERENCE,
-                )
-            case TypeVarVariance.invariant if name.endswith(("_co", "_contra")):
-                suggest_name = re.sub("_contra$|_co$", "", name)
-                self.add_message(
-                    "typevar-name-incorrect-variance",
-                    node=node,
-                    args=(f'. "{name}" is invariant, use "{suggest_name}" instead'),
-                    confidence=interfaces.INFERENCE,
-                )
+        if variance == TypeVarVariance.double_variant:
+            self.add_message(
+                "typevar-double-variance",
+                node=node,
+                confidence=interfaces.INFERENCE,
+            )
+            self.add_message(
+                "typevar-name-incorrect-variance",
+                node=node,
+                args=("",),
+                confidence=interfaces.INFERENCE,
+            )
+        elif variance == TypeVarVariance.covariant and not name.endswith("_co"):
+            suggest_name = f"{re.sub('_contra$', '', name)}_co"
+            self.add_message(
+                "typevar-name-incorrect-variance",
+                node=node,
+                args=(f'. "{name}" is covariant, use "{suggest_name}" instead'),
+                confidence=interfaces.INFERENCE,
+            )
+        elif variance == TypeVarVariance.contravariant and not name.endswith("_contra"):
+            suggest_name = f"{re.sub('_co$', '', name)}_contra"
+            self.add_message(
+                "typevar-name-incorrect-variance",
+                node=node,
+                args=(f'. "{name}" is contravariant, use "{suggest_name}" instead'),
+                confidence=interfaces.INFERENCE,
+            )
+        elif variance == TypeVarVariance.invariant and (
+            name.endswith("_co") or name.endswith("_contra")
+        ):
+            suggest_name = re.sub("_contra$|_co$", "", name)
+            self.add_message(
+                "typevar-name-incorrect-variance",
+                node=node,
+                args=(f'. "{name}" is invariant, use "{suggest_name}" instead'),
+                confidence=interfaces.INFERENCE,
+            )
 
         if name_arg is not None and name_arg != name:
             self.add_message(

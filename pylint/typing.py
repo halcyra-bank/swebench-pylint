@@ -1,30 +1,36 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 """A collection of typing utilities."""
 
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable, Iterable, Sequence
+import sys
 from pathlib import Path
-from re import Pattern
 from typing import (
     TYPE_CHECKING,
     Any,
-    Literal,
+    Callable,
+    Dict,
+    Iterable,
     NamedTuple,
-    Protocol,
-    TypedDict,
+    Optional,
+    Pattern,
+    Tuple,
+    Type,
+    Union,
 )
+
+if sys.version_info >= (3, 8):
+    from typing import Literal, TypedDict
+else:
+    from typing_extensions import Literal, TypedDict
 
 if TYPE_CHECKING:
     from pylint.config.callback_actions import _CallbackAction
-    from pylint.pyreverse.diadefslib import DiaDefGenerator
-    from pylint.pyreverse.inspector import Project
     from pylint.reporters.ureports.nodes import Section
-    from pylint.testutils.pyreverse import PyreverseConfig
     from pylint.utils import LinterStats
 
 
@@ -50,7 +56,6 @@ class ModuleDescriptionDict(TypedDict):
     isarg: bool
     basepath: str
     basename: str
-    isignored: bool
 
 
 class ErrorDescriptionDict(TypedDict):
@@ -90,22 +95,24 @@ MessageTypesFullName = Literal[
 """All possible message categories."""
 
 
-OptionDict = dict[
+OptionDict = Dict[
     str,
-    str
-    | bool
-    | int
-    | Pattern[str]
-    | Iterable[str | int | Pattern[str]]
-    | type["_CallbackAction"]
-    | Callable[[Any], Any]
-    | Callable[[Any, Any, Any, Any], Any]
-    | None,
+    Union[
+        None,
+        str,
+        bool,
+        int,
+        Pattern[str],
+        Iterable[Union[str, int, Pattern[str]]],
+        Type["_CallbackAction"],
+        Callable[[Any], Any],
+        Callable[[Any, Any, Any, Any], Any],
+    ],
 ]
-Options = tuple[tuple[str, OptionDict], ...]
+Options = Tuple[Tuple[str, OptionDict], ...]
 
 
-ReportsCallable = Callable[["Section", "LinterStats", "LinterStats | None"], None]
+ReportsCallable = Callable[["Section", "LinterStats", Optional["LinterStats"]], None]
 """Callable to create a report."""
 
 
@@ -117,22 +124,11 @@ class ExtraMessageOptions(TypedDict, total=False):
     maxversion: tuple[int, int]
     minversion: tuple[int, int]
     shared: bool
-    default_enabled: bool
 
 
-MessageDefinitionTuple = (
-    tuple[str, str, str] | tuple[str, str, str, ExtraMessageOptions]
-)
-DirectoryNamespaceDict = dict[Path, tuple[argparse.Namespace, "DirectoryNamespaceDict"]]
-
-
-class GetProjectCallable(Protocol):
-    def __call__(
-        self, module: str, name: str | None = "No Name"
-    ) -> Project: ...  # pragma: no cover
-
-
-class GeneratorFactory(Protocol):
-    def __call__(
-        self, config: PyreverseConfig | None = None, args: Sequence[str] | None = None
-    ) -> DiaDefGenerator: ...
+MessageDefinitionTuple = Union[
+    Tuple[str, str, str],
+    Tuple[str, str, str, ExtraMessageOptions],
+]
+# Mypy doesn't support recursive types (yet), see https://github.com/python/mypy/issues/731
+DirectoryNamespaceDict = Dict[Path, Tuple[argparse.Namespace, "DirectoryNamespaceDict"]]  # type: ignore[misc]

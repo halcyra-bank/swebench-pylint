@@ -1,6 +1,6 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 import itertools
 import unicodedata
@@ -25,12 +25,13 @@ class TestBidirectionalUnicodeChecker(pylint.testutils.CheckerTestCase):
 
     checker: pylint.checkers.unicode.UnicodeChecker
 
-    def test_finds_bidirectional_unicode_that_currently_not_parsed(self) -> None:
+    def test_finds_bidirectional_unicode_that_currently_not_parsed(self):
         """Test an example from https://github.com/nickboucher/trojan-source/tree/main/Python
-        that is currently not working Python but producing a syntax error.
+        that is currently not working Python but producing a syntax error
 
         So we test this to make sure it stays like this
         """
+
         test_file = UNICODE_TESTS / "invisible_function.txt"
 
         with pytest.raises(astroid.AstroidSyntaxError):
@@ -77,7 +78,7 @@ class TestBidirectionalUnicodeChecker(pylint.testutils.CheckerTestCase):
             )
         ],
     )
-    def test_find_bidi_string(self, bad_string: str, codec: str) -> None:
+    def test_find_bidi_string(self, bad_string: str, codec: str):
         """Ensure that all Bidirectional strings are detected.
 
         Tests also UTF-16 and UTF-32.

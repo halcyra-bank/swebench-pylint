@@ -1,1 +1,1 @@
-STRING = "Valid carriage return: \r"
+# This is a placeholder for correct code for this message.

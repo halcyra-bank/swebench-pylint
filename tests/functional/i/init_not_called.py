@@ -1,6 +1,7 @@
 # pylint: disable=too-few-public-methods, import-error, missing-docstring, wrong-import-position
-# pylint: disable=useless-super-delegation, unnecessary-pass
+# pylint: disable=useless-super-delegation, useless-object-inheritance, unnecessary-pass
 
+from __future__ import print_function
 
 from typing import overload
 
@@ -32,7 +33,7 @@ class ZZZZ(AAAA, BBBB, CCCC):
         AAAA.__init__(self)
 
 
-class NewStyleA:
+class NewStyleA(object):
     """new style class"""
 
     def __init__(self):
@@ -47,7 +48,7 @@ class NewStyleB(NewStyleA):
         super().__init__()
 
 
-class NewStyleC:
+class NewStyleC(object):
     """__init__ defined by assignment."""
 
     def xx_init(self):
@@ -58,9 +59,9 @@ class NewStyleC:
 
 
 class AssignedInit(NewStyleC):
-    """No init called, but abstract so that is fine."""
+    """No init called."""
 
-    def __init__(self):
+    def __init__(self):  # [super-init-not-called]
         self.arg = 0
 
 
@@ -84,14 +85,3 @@ class Child(Parent):
 
     def __init__(self, num):
         super().__init__(round(num))
-
-
-# https://github.com/pylint-dev/pylint/issues/7742
-# Crash when parent class has a class attribute named `__init__`
-class NoInitMethod:
-    __init__ = 42
-
-
-class ChildNoInitMethod(NoInitMethod):
-    def __init__(self):
-        ...

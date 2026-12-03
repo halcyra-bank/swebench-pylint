@@ -1,12 +1,14 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 from __future__ import annotations
 
 import os
 import sys
+import warnings
 from typing import TYPE_CHECKING, TextIO
+from warnings import warn
 
 from pylint.message import Message
 from pylint.reporters.ureports.nodes import Text
@@ -29,6 +31,12 @@ class BaseReporter:
     """Name of the reporter."""
 
     def __init__(self, output: TextIO | None = None) -> None:
+        if getattr(self, "__implements__", None):
+            warnings.warn(
+                "Using the __implements__ inheritance pattern for BaseReporter is no "
+                "longer supported. Child classes should only inherit BaseReporter",
+                DeprecationWarning,
+            )
         self.linter: PyLinter
         self.section = 0
         self.out: TextIO = output or sys.stdout
@@ -40,39 +48,18 @@ class BaseReporter:
         """Handle a new message triggered on the current file."""
         self.messages.append(msg)
 
+    def set_output(self, output: TextIO | None = None) -> None:
+        """Set output stream."""
+        # TODO: 3.0: Remove deprecated method
+        warn(
+            "'set_output' will be removed in 3.0, please use 'reporter.out = stream' instead",
+            DeprecationWarning,
+        )
+        self.out = output or sys.stdout
+
     def writeln(self, string: str = "") -> None:
         """Write a line in the output buffer."""
-        encoding = self._output_encoding()
-        if encoding:
-            # Replace what the output cannot encode (e.g. non-Latin characters
-            # when stdout is redirected on Windows with a code page such as
-            # cp1252) before writing anything: ``colorama`` writes a line in
-            # several chunks, so a retry after a failure would duplicate the
-            # chunks already written.
-            string = self.reencode_output_after_unicode_error(string, encoding)
-        try:
-            print(string, file=self.out)
-        except UnicodeEncodeError:
-            print(
-                self.reencode_output_after_unicode_error(string, "ascii"), file=self.out
-            )
-
-    def _output_encoding(self) -> str | None:
-        """Return the encoding of the output stream, if it has one."""
-        # ``colorama.AnsiToWin32`` (see ColorizedTextReporter) has no
-        # ``encoding``, but its ``stream`` proxies the one of the wrapped stream.
-        return getattr(self.out, "encoding", None) or getattr(
-            getattr(self.out, "stream", None), "encoding", None
-        )
-
-    @staticmethod
-    def reencode_output_after_unicode_error(
-        string: str, encoding: str = "utf-8"
-    ) -> str:
-        """Replace the characters that cannot be encoded with ``encoding``."""
-        return string.encode(encoding, errors="replace").decode(
-            encoding, errors="replace"
-        )
+        print(string, file=self.out)
 
     def display_reports(self, layout: Section) -> None:
         """Display results encapsulated in the layout tree."""

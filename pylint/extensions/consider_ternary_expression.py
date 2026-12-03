@@ -1,6 +1,6 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 """Check for if / assign blocks that can be rewritten with if-expressions."""
 
@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 
 
 class ConsiderTernaryExpressionChecker(BaseChecker):
+
     name = "consider_ternary_expression"
     msgs = {
         "W0160": (
@@ -31,18 +32,22 @@ class ConsiderTernaryExpressionChecker(BaseChecker):
         if isinstance(node.parent, nodes.If):
             return
 
-        match node:
-            case nodes.If(body=[nodes.Assign() as bst], orelse=[nodes.Assign() as ost]):
-                pass
-            case _:
+        if len(node.body) != 1 or len(node.orelse) != 1:
+            return
+
+        bst = node.body[0]
+        ost = node.orelse[0]
+
+        if not isinstance(bst, nodes.Assign) or not isinstance(ost, nodes.Assign):
+            return
+
+        for (bname, oname) in zip(bst.targets, ost.targets):
+            if not isinstance(bname, nodes.AssignName) or not isinstance(
+                oname, nodes.AssignName
+            ):
                 return
 
-        for bname, oname in zip(bst.targets, ost.targets):
-            if not (
-                isinstance(bname, nodes.AssignName)
-                and isinstance(oname, nodes.AssignName)
-                and bname.name == oname.name
-            ):
+            if bname.name != oname.name:
                 return
 
         self.add_message("consider-ternary-expression", node=node)

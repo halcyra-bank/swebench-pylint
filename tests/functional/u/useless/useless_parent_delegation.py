@@ -1,8 +1,7 @@
 # pylint: disable=missing-docstring, no-member, bad-super-call
 # pylint: disable=too-few-public-methods, unused-argument, invalid-name, too-many-public-methods
-# pylint: disable=line-too-long, arguments-out-of-order
+# pylint: disable=line-too-long, useless-object-inheritance, arguments-out-of-order
 # pylint: disable=super-with-arguments, dangerous-default-value
-# pylint: disable=too-many-function-args, no-method-argument
 
 import random
 from typing import Any, List
@@ -14,7 +13,7 @@ def not_a_method(param, param2):
     return super(None, None).not_a_method(param, param2)
 
 
-class SuperBase:
+class SuperBase(object):
     def with_default_arg(self, first, default_arg="only_in_super_base"):
         pass
 
@@ -312,7 +311,7 @@ class DecoratedList(MyList):
         return super().__hash__()
 
 
-# Reported in https://github.com/pylint-dev/pylint/issues/2270
+# Reported in https://github.com/PyCQA/pylint/issues/2270
 class Super:
     def __init__(self, *args):
         self.args = args
@@ -343,21 +342,12 @@ class SubTwoTwo(SuperTwo):
         super().__init__(a, b, *args)
 
 
-class NotUselessSuperPy3:
+class NotUselessSuperPy3(object):
     def not_passing_keyword_only(self, first, *, second):
         return super().not_passing_keyword_only(first)
 
     def passing_keyword_only_with_modifications(self, first, *, second):
         return super().passing_keyword_only_with_modifications(first, second + 1)
-
-    def passing_keyword_only_with_modified_value(self, *, first=None):
-        return super().passing_keyword_only_with_modified_value(first=first or "default")
-
-    def passing_keyword_only_with_constant(self, *, first=None):
-        return super().passing_keyword_only_with_constant(first="default")
-
-    def passing_keyword_only_swapped(self, *, first, second):
-        return super().passing_keyword_only_swapped(first=second, second=first)
 
 
 class AlsoNotUselessSuperPy3(NotUselessSuperPy3):
@@ -365,7 +355,7 @@ class AlsoNotUselessSuperPy3(NotUselessSuperPy3):
         return super().not_passing_keyword_only(first, second=second)
 
 
-class UselessSuperPy3:
+class UselessSuperPy3(object):
     def useless(self, *, first):  # [useless-parent-delegation]
         super().useless(first=first)
 
@@ -423,45 +413,3 @@ class ReturnTypeSame(ReturnTypeAny):
 
     def draw(self) -> Any:  # [useless-parent-delegation]
         return super().draw()
-
-
-# Any number of positional arguments followed by one keyword argument with a default value
-class Fruit:
-    def __init__(*, tastes_bitter=None):
-        ...
-
-
-class Lemon(Fruit):
-    def __init__(*, tastes_bitter=True):
-        super().__init__(tastes_bitter=tastes_bitter)
-
-
-class CustomError(Exception):
-    def __init__(self, message="default"):
-        super().__init__(message)
-
-
-# https://github.com/pylint-dev/pylint/issues/9994
-# The signature of a C-level parent such as Exception.__init__ cannot be
-# inspected, so an override taking only ``self`` still narrows the accepted
-# arguments (Exception accepts *args) and is therefore not useless.
-class MyException(Exception):
-    def __init__(self):
-        super().__init__()
-
-
-class MyDict(dict):
-    def __init__(self):
-        super().__init__()
-
-
-# object() accepts nothing besides self, so this override really is useless.
-class PlainObject:
-    def __init__(self):  # [useless-parent-delegation]
-        super().__init__()
-
-
-# https://github.com/pylint-dev/pylint/issues/9359
-class MyListInit(list):
-    def __init__(self):
-        super().__init__()

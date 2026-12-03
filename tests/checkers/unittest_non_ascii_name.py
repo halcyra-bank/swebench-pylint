@@ -1,9 +1,10 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Iterable
 
 import astroid
@@ -19,9 +20,13 @@ class TestNonAsciiChecker(pylint.testutils.CheckerTestCase):
     CHECKER_CLASS = pylint.checkers.non_ascii_names.NonAsciiNameChecker
     checker: pylint.checkers.non_ascii_names.NonAsciiNameChecker
 
-    def test_kwargs_and_position_only(self) -> None:
+    @pytest.mark.skipif(
+        sys.version_info < (3, 8), reason="requires python3.8 or higher"
+    )
+    def test_kwargs_and_position_only(self):
         """Even the new position only and keyword only should be found."""
-        node = astroid.extract_node("""
+        node = astroid.extract_node(
+            """
                 def name(
                     ok,
                     not_økay,
@@ -34,7 +39,8 @@ class TestNonAsciiChecker(pylint.testutils.CheckerTestCase):
                     kw_arg_not_økay,
                 ):
                     ...
-            """)
+            """
+        )
         assert isinstance(node, nodes.FunctionDef)
         arguments = node.args
 
@@ -130,7 +136,7 @@ class TestNonAsciiChecker(pylint.testutils.CheckerTestCase):
         self,
         code: str,
         assign_type: str,
-    ) -> None:
+    ):
         """Variables defined no matter where, should be checked for non ascii."""
         assign_node = astroid.extract_node(code)
 
@@ -238,6 +244,11 @@ class TestNonAsciiChecker(pylint.testutils.CheckerTestCase):
                 id="from_okay_module_import_bad_as_good_and_bad",
             ),
             pytest.param(
+                "from foo.bar import functiøn as good, bäd",
+                "bäd",
+                id="from_okay_module_import_bad_as_good_and_bad",
+            ),
+            pytest.param(
                 "from foo.bar import functiøn as good, *",
                 # We still have functiøn within our namespace and could detect this
                 # But to do this properly we would need to check all `*` imports
@@ -250,11 +261,11 @@ class TestNonAsciiChecker(pylint.testutils.CheckerTestCase):
             ),
         ],
     )
-    def test_check_import(self, import_statement: str, wrong_name: str | None) -> None:
+    def test_check_import(self, import_statement: str, wrong_name: str | None):
         """We expect that for everything that user can change there is a message."""
         node = astroid.extract_node(f"{import_statement} #@")
 
-        expected_msgs: Iterable[pylint.testutils.MessageTest] = ()
+        expected_msgs: Iterable[pylint.testutils.MessageTest] = tuple()
 
         if wrong_name:
             expected_msgs = (

@@ -1,6 +1,6 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 """Class to generate files in mermaidjs format."""
 
@@ -17,25 +17,20 @@ class MermaidJSPrinter(Printer):
 
     NODES: dict[NodeType, str] = {
         NodeType.CLASS: "class",
+        NodeType.INTERFACE: "class",
         NodeType.PACKAGE: "class",
     }
     ARROWS: dict[EdgeType, str] = {
         EdgeType.INHERITS: "--|>",
-        EdgeType.COMPOSITION: "--*",
-        EdgeType.ASSOCIATION: "-->",
-        EdgeType.AGGREGATION: "--o",
+        EdgeType.IMPLEMENTS: "..|>",
+        EdgeType.ASSOCIATION: "--*",
         EdgeType.USES: "-->",
-        EdgeType.TYPE_DEPENDENCY: "..>",
     }
 
     def _open_graph(self) -> None:
         """Emit the header lines."""
         self.emit("classDiagram")
         self._inc_indent()
-
-    def _escape_mermaid_text(self, text: str) -> str:
-        """Escape characters that conflict with Markdown formatting."""
-        return text.replace("__", r"\_\_")  # Double underscore → escaped
 
     def emit_node(
         self,
@@ -50,50 +45,25 @@ class MermaidJSPrinter(Printer):
         # pylint: disable=duplicate-code
         if properties is None:
             properties = NodeProperties(label=name)
+        stereotype = "~~Interface~~" if type_ is NodeType.INTERFACE else ""
         nodetype = self.NODES[type_]
         body = []
         if properties.attrs:
-            # Escape attribute names to prevent Markdown formatting issues
-            escaped_attrs = [
-                self._escape_mermaid_text(attr) for attr in properties.attrs
-            ]
-            body.extend(escaped_attrs)
+            body.extend(properties.attrs)
         if properties.methods:
             for func in properties.methods:
-                # Escape method name and arguments
-                escaped_method_name = self._escape_mermaid_text(func.name)
-                if self.show_signatures:
-                    args = self._get_method_arguments(func)
-                    escaped_args = [self._escape_mermaid_text(arg) for arg in args]
-                    line = f"{escaped_method_name}({', '.join(escaped_args)})"
-                else:
-                    line = f"{escaped_method_name}()"
-                line += "*" if func.is_abstract() else ""
-                if self.show_signatures and func.returns:
-                    # Escape return type annotation
-                    return_type = get_annotation_label(func.returns)
-                    escaped_return_type = self._escape_mermaid_text(return_type)
-                    line += f" {escaped_return_type}"
+                args = self._get_method_arguments(func)
+                line = f"{func.name}({', '.join(args)})"
+                if func.returns:
+                    line += f" {get_annotation_label(func.returns)}"
                 body.append(line)
         name = name.split(".")[-1]
-        header = f"{nodetype} {name}"
-        # The id stays the bare class name; a label carries anything longer,
-        # such as the module-qualified title ``--module-names=y`` asks for.
-        if (
-            type_ is NodeType.CLASS
-            and properties.label is not None
-            and properties.label != name
-        ):
-            header += f'["{properties.label}"]'
-        self.emit(f"{header} {{")
+        self.emit(f"{nodetype} {name}{stereotype} {{")
         self._inc_indent()
         for line in body:
             self.emit(line)
         self._dec_indent()
         self.emit("}")
-        # apply style for colored output
-        if properties.color and properties.color != self.DEFAULT_COLOR:
-            self.emit(f"style {name} fill:{properties.color}")
 
     def emit_edge(
         self,
@@ -107,7 +77,7 @@ class MermaidJSPrinter(Printer):
         to_node = to_node.split(".")[-1]
         edge = f"{from_node} {self.ARROWS[type_]} {to_node}"
         if label:
-            edge += f" : {self._escape_mermaid_text(label)}"
+            edge += f" : {label}"
         self.emit(edge)
 
     def _close_graph(self) -> None:

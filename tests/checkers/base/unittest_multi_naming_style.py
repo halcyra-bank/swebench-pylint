@@ -1,6 +1,6 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 """Unittest for the NameChecker."""
 
@@ -20,14 +20,16 @@ class TestMultiNamingStyle(CheckerTestCase):
 
     @set_config(class_rgx=MULTI_STYLE_RE)
     def test_multi_name_detection_majority(self) -> None:
-        classes = astroid.extract_node("""
+        classes = astroid.extract_node(
+            """
         class classb(object): #@
             pass
         class CLASSA(object): #@
             pass
         class CLASSC(object): #@
             pass
-        """)
+        """
+        )
         message = MessageTest(
             "invalid-name",
             node=classes[0],
@@ -51,14 +53,16 @@ class TestMultiNamingStyle(CheckerTestCase):
 
     @set_config(class_rgx=MULTI_STYLE_RE)
     def test_multi_name_detection_first_invalid(self) -> None:
-        classes = astroid.extract_node("""
+        classes = astroid.extract_node(
+            """
         class class_a(object): #@
             pass
         class classb(object): #@
             pass
         class CLASSC(object): #@
             pass
-        """)
+        """
+        )
         messages = [
             MessageTest(
                 "invalid-name",
@@ -101,7 +105,7 @@ class TestMultiNamingStyle(CheckerTestCase):
         function_rgx=MULTI_STYLE_RE,
         name_group=("function:method",),
     )
-    def test_multi_name_detection_group(self) -> None:
+    def test_multi_name_detection_group(self):
         function_defs = astroid.extract_node(
             """
         class First(object):
@@ -138,7 +142,8 @@ class TestMultiNamingStyle(CheckerTestCase):
         function_rgx=re.compile("(?:(?P<ignore>FOO)|(?P<UP>[A-Z]+)|(?P<down>[a-z]+))$")
     )
     def test_multi_name_detection_exempt(self) -> None:
-        function_defs = astroid.extract_node("""
+        function_defs = astroid.extract_node(
+            """
         def FOO(): #@
             pass
         def lower(): #@
@@ -147,7 +152,8 @@ class TestMultiNamingStyle(CheckerTestCase):
             pass
         def UPPER(): #@
             pass
-        """)
+        """
+        )
         message = MessageTest(
             "invalid-name",
             node=function_defs[3],

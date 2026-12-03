@@ -42,7 +42,7 @@ Release date: 2018-08-01
 
 * Correctly handle the new name of the Python implementation of the ``abc`` module.
 
-  Closes pylint-dev/astroid#2288
+  Closes PyCQA/astroid#2288
 
 * Modules with ``__getattr__`` are exempted by default from ``no-member``
 
@@ -78,7 +78,7 @@ Release date: 2018-08-01
 
   Closes #2300
 
-* Fix false-positive :ref:`undefined-variable` for self referential class name in lamdbas
+* Fix false-positive undefined-variable for self referential class name in lamdbas
 
   Closes #704
 

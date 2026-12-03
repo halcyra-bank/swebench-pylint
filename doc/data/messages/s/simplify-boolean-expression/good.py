@@ -1,2 +1,1 @@
-def has_oranges(oranges, apples=None) -> bool:
-    return oranges
+# This is a placeholder for correct code for this message.

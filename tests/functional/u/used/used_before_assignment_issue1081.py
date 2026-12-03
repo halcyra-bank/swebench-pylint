@@ -1,4 +1,4 @@
-# pylint: disable=missing-docstring,invalid-name,too-few-public-methods
+# pylint: disable=missing-docstring,invalid-name,too-few-public-methods, useless-object-inheritance
 
 x = 24
 
@@ -16,7 +16,7 @@ def used_before_assignment_2(a):
 
 
 def used_before_assignment_3(a):
-    if x == a:  # [possibly-used-before-assignment]
+    if x == a:  # [used-before-assignment]
         if x > 3:
             x = 2  # [redefined-outer-name]
 
@@ -36,5 +36,5 @@ def func(something):
     return something ** 3
 
 
-class FalsePositive:
+class FalsePositive(object):
     x = func(x)

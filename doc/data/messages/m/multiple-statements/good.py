@@ -1,6 +1,1 @@
-fruits = ["apple", "orange", "mango"]
-
-if "apple" in fruits:
-    pass
-else:
-    print("no apples!")
+# This is a placeholder for correct code for this message.

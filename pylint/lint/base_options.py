@@ -1,6 +1,6 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 """Functions that creates the basic options for the Run and PyLinter classes."""
 
@@ -56,7 +56,7 @@ def _make_linter_options(linter: PyLinter) -> Options:
                 "metavar": "<pattern>[,<pattern>...]",
                 "dest": "black_list_re",
                 "default": (re.compile(r"^\.#"),),
-                "help": "Files or directories matching the regular expression patterns are"
+                "help": "Files or directories matching the regex patterns are"
                 " skipped. The regex matches against base names, not paths. The default value "
                 "ignores Emacs file locks",
             },
@@ -67,10 +67,9 @@ def _make_linter_options(linter: PyLinter) -> Options:
                 "type": "regexp_paths_csv",
                 "metavar": "<pattern>[,<pattern>...]",
                 "default": [],
-                "help": "Add files or directories matching the regular expressions patterns to the "
+                "help": "Add files or directories matching the regex patterns to the "
                 "ignore-list. The regex matches against paths and can be in "
-                "Posix or Windows format. Because '\\\\' represents the directory delimiter "
-                "on Windows systems, it can't be used as an escape character.",
+                "Posix or Windows format.",
             },
         ),
         (
@@ -102,12 +101,9 @@ def _make_linter_options(linter: PyLinter) -> Options:
                 "metavar": "<format>",
                 "short": "f",
                 "group": "Reports",
-                "help": "Set the output format. Available formats are: 'text', "
-                "'no-header' (text without module headers), 'parseable', "
-                "'colorized', 'json2' (improved json format), 'json' "
-                "(old json format), 'msvs' (visual studio), 'github' (GitHub actions) "
-                "and 'junit' (JUnit XML). "
-                "You can also give a reporter class, e.g. mypackage.mymodule."
+                "help": "Set the output format. Available formats are text,"
+                " parseable, colorized, json and msvs (visual studio)."
+                " You can also give a reporter class, e.g. mypackage.mymodule."
                 "MyReporterClass.",
                 "kwargs": {"linter": linter},
             },
@@ -158,7 +154,7 @@ def _make_linter_options(linter: PyLinter) -> Options:
                 "default": 10,
                 "type": "float",
                 "metavar": "<score>",
-                "help": "Specify a score threshold under which the program will exit with error.",
+                "help": "Specify a score threshold to be exceeded before program exits with error.",
             },
         ),
         (
@@ -309,6 +305,19 @@ def _make_linter_options(linter: PyLinter) -> Options:
             },
         ),
         (
+            "suggestion-mode",
+            {
+                "type": "yn",
+                "metavar": "<y or n>",
+                "default": True,
+                "help": (
+                    "When enabled, pylint would attempt to guess common "
+                    "misconfiguration and emit user-friendly hints instead "
+                    "of false-positive error messages."
+                ),
+            },
+        ),
+        (
             "exit-zero",
             {
                 "action": "store_true",
@@ -331,18 +340,6 @@ def _make_linter_options(linter: PyLinter) -> Options:
                     "Interpret the stdin as a python script, whose filename "
                     "needs to be passed as the module_or_package argument."
                 ),
-            },
-        ),
-        (
-            "source-roots",
-            {
-                "type": "glob_paths_csv",
-                "metavar": "<path>[,<path>...]",
-                "default": (),
-                "help": "Add paths to the list of the source roots. Supports globbing patterns. "
-                "The source root is an absolute path or a path relative to the current working "
-                "directory used to determine a package namespace for modules located under the "
-                "source root.",
             },
         ),
         (
@@ -373,8 +370,7 @@ def _make_linter_options(linter: PyLinter) -> Options:
                 "type": "csv",
                 "metavar": "<module names>",
                 "help": "List of module names for which member attributes "
-                "should not be checked and will not be imported "
-                "(useful for modules/projects "
+                "should not be checked (useful for modules/projects "
                 "where namespaces are manipulated during runtime and "
                 "thus existing member attributes cannot be "
                 "deduced by static analysis). It supports qualified "
@@ -392,39 +388,6 @@ def _make_linter_options(linter: PyLinter) -> Options:
                 "means that the block might have code that exists "
                 "only in one or another interpreter, leading to false "
                 "positives when analysed.",
-            },
-        ),
-        (
-            "clear-cache-post-run",
-            {
-                "default": False,
-                "type": "yn",
-                "metavar": "<y or n>",
-                "help": "Clear in-memory caches upon conclusion of linting. "
-                "Useful if running pylint in a server-like mode.",
-            },
-        ),
-        (
-            "prefer-stubs",
-            {
-                "default": False,
-                "type": "yn",
-                "metavar": "<y or n>",
-                "help": "Resolve imports to .pyi stubs if available. May "
-                "reduce no-member messages and increase not-an-iterable "
-                "messages.",
-            },
-        ),
-        (
-            "files",
-            {
-                "type": "csv",
-                "default": [],
-                "help": "The files to lint. The flag can also be omitted as pylint will "
-                "try to lint any file passed as argument. This can be used to set files "
-                "to a directory in a configuration file and invoke pylint by only typing "
-                "pylint on the command line. Any file passed as argument will overwrite any "
-                "file set in the configuration file.",
             },
         ),
     )
@@ -569,7 +532,7 @@ def _make_run_options(self: Run) -> Options:
                 "short": "E",
                 "help": "In error mode, messages with a category besides "
                 "ERROR or FATAL are suppressed, and no reports are done by default. "
-                "Error mode is compatible with disabling specific errors.",
+                "Error mode is compatible with disabling specific errors. ",
                 "hide_from_config_file": True,
             },
         ),

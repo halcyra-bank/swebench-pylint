@@ -1,2 +1,1 @@
-x, y = input(), input()
-maximum = x if x >= y else y
+# This is a placeholder for correct code for this message.
