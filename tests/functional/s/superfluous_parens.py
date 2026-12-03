@@ -47,6 +47,13 @@ def function_B(var):
 def function_C(first, second):
     return (first or second) in (0, 1)
 
+# TODO: Test string combinations, see https://github.com/PyCQA/pylint/issues/4792
+# The lines with "+" should raise the superfluous-parens message
+J = "TestString"
+K = ("Test " + "String")
+L = ("Test " + "String") in I
+assert "" + ("Version " + "String") in I
+
 # Test numpy
 def function_numpy_A(var_1: int, var_2: int) -> np.ndarray:
     result = (((var_1 & var_2)) > 0)
@@ -65,30 +72,6 @@ class ClassA:
 if (A == 2) is not (B == 2):
     pass
 
-K = ("Test " + "String")  # [superfluous-parens]
 M = A is not (A <= H)
 M = True is not (M == K)
 M = True is not (True is not False)  # pylint: disable=comparison-of-constants
-
-Z = "TestString"
-X = ("Test " + "String")  # [superfluous-parens]
-Y = ("Test " + "String") in Z  # [superfluous-parens]
-assert ("Test " + "String") in "hello"  # [superfluous-parens]
-assert ("Version " + "String") in ("Version " + "String")  # [superfluous-parens]
-
-hi = ("CONST")  # [superfluous-parens]
-hi = ("CONST",)
-
-#TODO: maybe get this line to report [superfluous-parens] without causing other false positives.
-assert "" + ("Version " + "String") in Z
-
-# Parentheses around a single literal after ``in`` are superfluous (#9878),
-# but parentheses around a tuple or a larger expression are not.
-if Z in ("CONST"):  # [superfluous-parens]
-    pass
-if Z in ("CONST",):
-    pass
-if Z in ("a", "b"):
-    pass
-if Z in ("Version " + "String"):
-    pass

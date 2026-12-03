@@ -1,19 +1,19 @@
 """Check invalid value returned by __getnewargs__ """
 
-# pylint: disable=too-few-public-methods,missing-docstring,import-error,unnecessary-lambda-assignment,use-dict-literal
+# pylint: disable=too-few-public-methods,missing-docstring,import-error,useless-object-inheritance,unnecessary-lambda-assignment
 import six
 
 from missing import Missing
 
 
-class FirstGoodGetNewArgs:
+class FirstGoodGetNewArgs(object):
     """__getnewargs__ returns <type 'tuple'>"""
 
     def __getnewargs__(self):
         return (1, "2", 3)
 
 
-class SecondGoodGetNewArgs:
+class SecondGoodGetNewArgs(object):
     """__getnewargs__ returns <type 'tuple'>"""
 
     def __getnewargs__(self):
@@ -26,37 +26,37 @@ class GetNewArgsMetaclass(type):
 
 
 @six.add_metaclass(GetNewArgsMetaclass)
-class ThirdGoodGetNewArgs:
+class ThirdGoodGetNewArgs(object):
     """GetNewArgs through the metaclass."""
 
 
-class FirstBadGetNewArgs:
+class FirstBadGetNewArgs(object):
     """ __getnewargs__ returns an integer """
 
     def __getnewargs__(self):  # [invalid-getnewargs-returned]
         return 1
 
 
-class SecondBadGetNewArgs:
+class SecondBadGetNewArgs(object):
     """ __getnewargs__ returns str """
 
     def __getnewargs__(self):  # [invalid-getnewargs-returned]
         return "(1, 2, 3)"
 
 
-class ThirdBadGetNewArgs:
+class ThirdBadGetNewArgs(object):
     """ __getnewargs__ returns node which does not have 'value' in AST """
 
     def __getnewargs__(self):  # [invalid-getnewargs-returned]
         return lambda: tuple(1, 2)
 
 
-class AmbigousGetNewArgs:
+class AmbigousGetNewArgs(object):
     """ Uninferable return value """
     __getnewargs__ = lambda self: Missing
 
 
-class AnotherAmbiguousGetNewArgs:
+class AnotherAmbiguousGetNewArgs(object):
     """Potential uninferable return value"""
     def __getnewargs__(self):
         return tuple(Missing)

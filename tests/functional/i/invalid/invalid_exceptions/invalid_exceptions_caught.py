@@ -1,12 +1,13 @@
-# pylint: disable=missing-docstring, too-few-public-methods, use-list-literal
+# pylint: disable=missing-docstring, too-few-public-methods, useless-object-inheritance, use-list-literal
 # pylint: disable=too-many-ancestors, import-error, multiple-imports,wrong-import-position
+from __future__ import print_function
 
 import socket, binascii, abc, six
 
-class MyException:
+class MyException(object):
     """Custom 'exception'."""
 
-class MySecondException:
+class MySecondException(object):
     """Custom 'exception'."""
 
 class MyGoodException(Exception):
@@ -58,7 +59,7 @@ try:
 except None: # [catching-non-exception]
     print("caught")
 
-EXCEPTION = None  # pylint: disable=invalid-name
+EXCEPTION = None
 EXCEPTION = ZeroDivisionError
 try:
     1 + 46
@@ -131,12 +132,4 @@ EXCEPTIONS = (SomeBase, ValueError)
 try:
     raise ValueError
 except EXCEPTIONS:
-    pass
-
-
-LAMBDA = lambda x: 1, 2
-
-try:
-    pass
-except LAMBDA:  # [catching-non-exception]
     pass

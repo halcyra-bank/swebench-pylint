@@ -2,9 +2,9 @@
 Checks that primitive values are not used in an
 iterating/mapping context.
 """
-# pylint: disable=missing-docstring,invalid-name,too-few-public-methods,import-error,unused-argument,bad-mcs-method-argument,
-# pylint: disable=wrong-import-position,no-else-return, unnecessary-comprehension,redundant-u-string-prefix
-# pylint: disable=use-dict-literal
+# pylint: disable=missing-docstring,invalid-name,too-few-public-methods,import-error,unused-argument,bad-mcs-method-argument,wrong-import-position,no-else-return, useless-object-inheritance, unnecessary-comprehension,redundant-u-string-prefix
+from __future__ import print_function
+
 # primitives
 numbers = [1, 2, 3]
 
@@ -59,10 +59,10 @@ for i in powers_of_two:  # [not-an-iterable]
     pass
 
 # check for custom iterators
-class A:
+class A(object):
     pass
 
-class B:
+class B(object):
     def __iter__(self):
         return self
 
@@ -72,7 +72,7 @@ class B:
     def next(self):
         return 1
 
-class C:
+class C(object):
     "old-style iterator"
     def __getitem__(self, k):
         if k > 10:
@@ -116,7 +116,8 @@ for i in 8.5:  # [not-an-iterable]
 for i in 10:  # [not-an-iterable]
     pass
 
-# skip uninferable bases
+
+# skip uninferable instances
 from some_missing_module import Iterable
 
 class MyClass(Iterable):
@@ -126,13 +127,8 @@ m = MyClass()
 for i in m:
     print(i)
 
-# skip uninferable instances
-ambiguous = range(i) or range(i)
-for j in ambiguous:
-    print(j)
-
 # skip checks if statement is inside mixin/base/abstract class
-class ManagedAccessViewMixin:
+class ManagedAccessViewMixin(object):
     access_requirements = None
 
     def get_access_requirements(self):
@@ -145,7 +141,7 @@ class ManagedAccessViewMixin:
         for requirement in classes:
             print(requirement)
 
-class BaseType:
+class BaseType(object):
     valid_values = None
 
     def validate(self, value):
@@ -158,7 +154,7 @@ class BaseType:
                     return True
             return False
 
-class AbstractUrlMarkManager:
+class AbstractUrlMarkManager(object):
     def __init__(self):
         self._lineparser = None
         self._init_lineparser()
@@ -171,7 +167,7 @@ class AbstractUrlMarkManager:
 
 # class is not named as abstract
 # but still is deduceably abstract
-class UrlMarkManager:
+class UrlMarkManager(object):
     def __init__(self):
         self._lineparser = None
         self._init_lineparser()
@@ -183,7 +179,7 @@ class UrlMarkManager:
         raise NotImplementedError
 
 
-class HasDynamicGetattr:
+class HasDynamicGetattr(object):
 
     def __init__(self):
         self._obj = []
@@ -196,12 +192,5 @@ for elem in HasDynamicGetattr():
     pass
 
 
-# Regression test for https://github.com/pylint-dev/pylint/issues/6372
+# Regression test for https://github.com/PyCQA/pylint/issues/6372
 string_twos = "".join(str(*y) for _, *y in [[1, 2], [1, 2]])
-
-# Regression test for https://github.com/pylint-dev/pylint/issues/9729
-class Model:
-    field: list[int] | None = None
-
-    def method(self):
-        return [f + 1 for f in self.field] if self.field else None

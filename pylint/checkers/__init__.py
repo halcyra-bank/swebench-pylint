@@ -1,6 +1,6 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 """Utilities methods and classes for checkers.
 
@@ -42,7 +42,8 @@ messages nor reports. XXX not true, emit a 07 report !
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal
+import sys
+from typing import TYPE_CHECKING
 
 from pylint.checkers.base_checker import (
     BaseChecker,
@@ -50,7 +51,13 @@ from pylint.checkers.base_checker import (
     BaseTokenChecker,
 )
 from pylint.checkers.deprecated import DeprecatedMixin
+from pylint.checkers.mapreduce_checker import MapReduceMixin
 from pylint.utils import LinterStats, diff_string, register_plugins
+
+if sys.version_info >= (3, 8):
+    from typing import Literal
+else:
+    from typing_extensions import Literal
 
 if TYPE_CHECKING:
     from pylint.lint import PyLinter
@@ -110,14 +117,13 @@ def table_lines_from_stats(
                 ("error", "NC"),
             ]
 
-    # pylint: disable=possibly-used-before-assignment
     for index, value in enumerate(new):
         new_value = value[1]
         old_value = old[index][1]
         diff_str = (
             diff_string(old_value, new_value)
-            if isinstance(old_value, (int, float))
-            else "NC"
+            if isinstance(old_value, float)
+            else old_value
         )
         new_str = f"{new_value:.3f}" if isinstance(new_value, float) else str(new_value)
         old_str = f"{old_value:.3f}" if isinstance(old_value, float) else str(old_value)
@@ -132,9 +138,10 @@ def initialize(linter: PyLinter) -> None:
 
 __all__ = [
     "BaseChecker",
-    "BaseRawFileChecker",
     "BaseTokenChecker",
-    "DeprecatedMixin",
+    "BaseRawFileChecker",
     "initialize",
+    "MapReduceMixin",
+    "DeprecatedMixin",
     "register_plugins",
 ]

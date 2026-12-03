@@ -1,2 +1,1 @@
-def is_a_fruit(fruit):
-    return fruit in {"apple", "orange"}
+# This is a placeholder for correct code for this message.

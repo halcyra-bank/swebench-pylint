@@ -1,4 +1,4 @@
-# pylint: disable=missing-docstring # [bad-plugin-value]
+# pylint: disable=missing-docstring
 
 from shadok import ShadokInteger  # [import-error]
 

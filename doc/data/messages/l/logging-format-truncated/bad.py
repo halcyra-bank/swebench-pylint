@@ -1,4 +1,3 @@
 import logging
-import sys
 
-logging.warning("Python version: %", sys.version)  # [logging-format-truncated]
+logging.warning("Here is a variable: %", my_var)  # [logging-format-truncated]

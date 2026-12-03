@@ -1,3 +1,3 @@
 import subprocess
 
-proc = subprocess.run(["ls"], check=False)
+proc = subprocess.run(["ls"], check=True)

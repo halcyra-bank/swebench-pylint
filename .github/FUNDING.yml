@@ -1,3 +1,17 @@
 # These are supported funding model platforms
+
 tidelift: "pypi/pylint"
-github: [cdce8p, DanielNoord, jacobtylerwalls,Pierre-Sassoulas]
+github:
+  [
+    PCManticore,
+    Pierre-Sassoulas,
+    cdce8p,
+    hippo91,
+    AWhetter,
+    DanielNoord,
+    areveny,
+    DudeNr33,
+    jacobtylerwalls,
+    matusvalo,
+    yushao2,
+  ]

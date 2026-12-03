@@ -1,5 +1,1 @@
-fruit_name = "plum"
-
-
-# pylint: disable-next=redefined-outer-name
-def eat(fruit_name: str): ...
+# This is a placeholder for correct code for this message.

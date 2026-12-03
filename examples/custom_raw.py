@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from astroid import nodes
@@ -11,8 +9,8 @@ if TYPE_CHECKING:
 
 
 class MyRawChecker(BaseRawFileChecker):
-    r"""Check for line continuations with '\' instead of using triple
-    quoted string or parenthesis.
+    """Check for line continuations with '\' instead of using triple
+    quoted string or parenthesis
     """
 
     name = "custom_raw"
@@ -34,12 +32,12 @@ class MyRawChecker(BaseRawFileChecker):
         the module's content is accessible via node.stream() function
         """
         with node.stream() as stream:
-            for lineno, line in enumerate(stream):
+            for (lineno, line) in enumerate(stream):
                 if line.rstrip().endswith("\\"):
                     self.add_message("backslash-line-continuation", line=lineno)
 
 
-def register(linter: PyLinter) -> None:
+def register(linter: "PyLinter") -> None:
     """This required method auto registers the checker during initialization.
 
     :param linter: The linter to register the checker to.

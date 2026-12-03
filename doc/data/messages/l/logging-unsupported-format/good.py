@@ -1,3 +1,1 @@
-import logging
-
-logging.info("%s %s !", "Hello", "World")
+# This is a placeholder for correct code for this message.

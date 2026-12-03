@@ -1,14 +1,14 @@
 # pylint: disable=wildcard-import,unused-import,invalid-name,import-error
 # pylint: disable=bare-except,broad-except,wrong-import-order,ungrouped-imports,wrong-import-position
 """check nonexistent names imported are reported"""
-
+from __future__ import print_function
 import collections.tutu  # [no-name-in-module]
 from collections import toto  # [no-name-in-module]
 toto.yo()
 
-from xml.etree import ElementPath
-ElementPath.nonexistent_function()  # [no-member]
-ElementPath.another.nonexistent.function()  # [no-member]
+from xml.etree import ElementTree
+ElementTree.nonexistant_function()  # [no-member]
+ElementTree.another.nonexistant.function()  # [no-member]
 
 
 import sys
@@ -80,29 +80,7 @@ from .no_self_argument.bla import lala1 # [no-name-in-module]
 from argparse import THIS_does_not_EXIST
 
 
-# This captures the original failure in https://github.com/pylint-dev/pylint/issues/6497
+# This captures the original failure in https://github.com/PyCQA/pylint/issues/6497
 # only if numpy is installed. We are not installing numpy on CI (for now)
 from numpy.distutils.misc_util import is_sequence
 from pydantic import BaseModel
-
-
-# A version guard counts however `sys.version_info` is spelled
-from sys import version_info
-
-if version_info >= (3, 9):
-    from collections import only_on_new_pythons
-    import collections.only_on_new_pythons
-else:
-    from collections import only_on_old_pythons
-
-if (3, 9) <= version_info:
-    from collections import right_hand_side
-
-if version_info[:2] >= (3, 9):
-    import collections.sliced_guard
-
-# A name that merely looks like the version does not guard anything
-from collections import OrderedDict as version_info_fake
-
-if version_info_fake >= (3, 9):
-    from collections import not_guarded_at_all  # [no-name-in-module]

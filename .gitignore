@@ -18,7 +18,6 @@ doc/user_guide/messages/information/
 doc/user_guide/messages/refactor/
 doc/user_guide/messages/warning/
 tests/.pylint_primer_tests/
-tests/.pyreverse_primer_tests/
 pyve
 build-stamp
 .coverage
@@ -27,5 +26,4 @@ build-stamp
 .eggs/
 .pytest_cache/
 .mypy_cache/
-.codspeed/
-release_notes.md
+.benchmarks/

@@ -10,18 +10,16 @@ Pylint provides the following optional plugins:
 - :ref:`pylint.extensions.broad_try_clause`
 - :ref:`pylint.extensions.check_elif`
 - :ref:`pylint.extensions.code_style`
+- :ref:`pylint.extensions.comparetozero`
 - :ref:`pylint.extensions.comparison_placement`
 - :ref:`pylint.extensions.confusing_elif`
-- :ref:`pylint.extensions.consider_refactoring_into_while_condition`
 - :ref:`pylint.extensions.consider_ternary_expression`
-- :ref:`pylint.extensions.dict_init_mutate`
 - :ref:`pylint.extensions.docparams`
 - :ref:`pylint.extensions.docstyle`
-- :ref:`pylint.extensions.dunder`
 - :ref:`pylint.extensions.empty_comment`
+- :ref:`pylint.extensions.emptystring`
 - :ref:`pylint.extensions.eq_without_hash`
 - :ref:`pylint.extensions.for_any_all`
-- :ref:`pylint.extensions.magic_value`
 - :ref:`pylint.extensions.mccabe`
 - :ref:`pylint.extensions.no_self_use`
 - :ref:`pylint.extensions.overlapping_exceptions`
@@ -70,28 +68,45 @@ See also :ref:`code_style checker's options' documentation <code_style-options>`
 
 Code Style checker Messages
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-:consider-using-namedtuple-or-dataclass (R6101): *Consider using namedtuple or dataclass for dictionary values*
-  Emitted when dictionary values can be replaced by namedtuples or dataclass
-  instances.
 :consider-using-tuple (R6102): *Consider using an in-place tuple instead of list*
   Only for style consistency! Emitted where an in-place defined ``list`` can be
   replaced by a ``tuple``. Due to optimizations by CPython, there is no
   performance benefit from it.
+:consider-using-namedtuple-or-dataclass (R6101): *Consider using namedtuple or dataclass for dictionary values*
+  Emitted when dictionary values can be replaced by namedtuples or dataclass
+  instances.
 :consider-using-assignment-expr (R6103): *Use '%s' instead*
   Emitted when an if assignment is directly followed by an if statement and
   both can be combined by using an assignment expression ``:=``. Requires
   Python 3.8 and ``py-version >= 3.8``.
-:consider-using-augmented-assign (R6104): *Use '%s' to do an augmented assign directly*
-  Emitted when an assignment is referring to the object that it is assigning
-  to. This can be changed to be an augmented assign. Disabled by default!
-:prefer-typing-namedtuple (R6105): *Prefer 'typing.NamedTuple' over 'collections.namedtuple'*
-  'typing.NamedTuple' uses the well-known 'class' keyword with type-hints for
-  readability (it's also faster as it avoids an internal exec call). Disabled
-  by default!
-:consider-math-not-float (R6106): *Consider %smath.%s instead of %s*
-  Using math.inf or math.nan permits to benefit from typing and it is up to 4
-  times faster than a float call (after the initial import of math). This check
-  also catches typos in float calls as a side effect.
+
+
+.. _pylint.extensions.emptystring:
+
+Compare-To-Empty-String checker
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+This checker is provided by ``pylint.extensions.emptystring``.
+Verbatim name of the checker is ``compare-to-empty-string``.
+
+Compare-To-Empty-String checker Messages
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+:compare-to-empty-string (C1901): *Avoid comparisons to empty string*
+  Used when Pylint detects comparison to an empty string constant.
+
+
+.. _pylint.extensions.comparetozero:
+
+Compare-To-Zero checker
+~~~~~~~~~~~~~~~~~~~~~~~
+
+This checker is provided by ``pylint.extensions.comparetozero``.
+Verbatim name of the checker is ``compare-to-zero``.
+
+Compare-To-Zero checker Messages
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+:compare-to-zero (C2001): *Avoid comparisons to zero*
+  Used when Pylint detects comparison to a 0 constant.
 
 
 .. _pylint.extensions.comparison_placement:
@@ -122,7 +137,7 @@ Confusing Elif checker Messages
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 :confusing-consecutive-elif (R5601): *Consecutive elif with differing indentation level, consider creating a function to separate the inner elif*
   Used when an elif statement follows right after an indented block which
-  itself ends with if or elif. It may not be obvious if the elif statement was
+  itself ends with if or elif. It may not be ovious if the elif statement was
   willingly or mistakenly unindented. Extracting the indented if statement into
   a separate function might avoid confusion and prevent errors.
 
@@ -140,22 +155,6 @@ Consider-Using-Any-Or-All checker Messages
 :consider-using-any-or-all (C0501): *`for` loop could be `%s`*
   A for loop that checks for a condition and return a bool can be replaced with
   any or all.
-
-
-.. _pylint.extensions.consider_refactoring_into_while_condition:
-
-Consider Refactoring Into While checker
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-This checker is provided by ``pylint.extensions.consider_refactoring_into_while_condition``.
-Verbatim name of the checker is ``consider_refactoring_into_while``.
-
-Consider Refactoring Into While checker Messages
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-:consider-refactoring-into-while-condition (R3501): *Consider using 'while %s' instead of 'while %s:' an 'if', and a 'break'*
-  Emitted when `while True:` loop is used and the first statement is a break
-  condition. The ``if / break`` construct can be removed if the check is
-  inverted and moved to the ``while`` statement.
 
 
 .. _pylint.extensions.consider_ternary_expression:
@@ -218,20 +217,7 @@ You can now use this plugin for finding complexity issues in your code base.
 Activate it through ``pylint --load-plugins=pylint.extensions.mccabe``. It introduces
 a new warning, ``too-complex``, which is emitted when a code block has a complexity
 higher than a preestablished value, which can be controlled through the
-``max-complexity`` option.
-
-.. note::
-
-    Both this extension and Pylint's built-in design checker are named ``design``.
-    The built-in checker is enabled by default and reports messages such as
-    ``too-many-arguments`` and ``too-many-branches``, even when this extension is
-    not loaded. The ``too-complex`` message and ``max-complexity`` option are only
-    available after loading ``pylint.extensions.mccabe``.
-
-    To disable individual design checks while keeping ``too-complex``, disable
-    their message names. ``--disable=design`` disables both checkers' messages.
-
-For example::
+``max-complexity`` option, such as in this example::
 
     $ cat a.py
     def f10():
@@ -273,21 +259,6 @@ Design checker Messages
   Cyclomatic
 
 
-.. _pylint.extensions.dict_init_mutate:
-
-Dict-Init-Mutate checker
-~~~~~~~~~~~~~~~~~~~~~~~~
-
-This checker is provided by ``pylint.extensions.dict_init_mutate``.
-Verbatim name of the checker is ``dict-init-mutate``.
-
-Dict-Init-Mutate checker Messages
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-:dict-init-mutate (C3401): *Declare all known key/values when initializing the dictionary: %s*
-  Dictionaries can be initialized with a single statement using dictionary
-  literal syntax.
-
-
 .. _pylint.extensions.docstyle:
 
 Docstyle checker
@@ -302,24 +273,6 @@ Docstyle checker Messages
   Used when a docstring does not have triple double quotes.
 :docstring-first-line-empty (C0199): *First line empty in %s docstring*
   Used when a blank line is found at the beginning of a docstring.
-
-
-.. _pylint.extensions.dunder:
-
-Dunder checker
-~~~~~~~~~~~~~~
-
-This checker is provided by ``pylint.extensions.dunder``.
-Verbatim name of the checker is ``dunder``.
-
-See also :ref:`dunder checker's options' documentation <dunder-options>`
-
-Dunder checker Messages
-^^^^^^^^^^^^^^^^^^^^^^^
-:bad-dunder-name (W3201): *Bad or misspelled dunder method name %s.*
-  Used when a dunder method is misspelled or defined with a name not within the
-  predefined list of dunder names, or defined with ``async def`` when Python
-  cannot await the coroutine it returns.
 
 
 .. _pylint.extensions.check_elif:
@@ -380,23 +333,6 @@ Import-Private-Name checker Messages
   Used when a private module or object prefixed with _ is imported. PEP8
   guidance on Naming Conventions states that public attributes with leading
   underscores should be considered private.
-
-
-.. _pylint.extensions.magic_value:
-
-Magic-Value checker
-~~~~~~~~~~~~~~~~~~~
-
-This checker is provided by ``pylint.extensions.magic_value``.
-Verbatim name of the checker is ``magic-value``.
-
-See also :ref:`magic-value checker's options' documentation <magic-value-options>`
-
-Magic-Value checker Messages
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-:magic-value-comparison (R2004): *Consider using a named constant or an enum instead of '%s'.*
-  Using named constants instead of magic values helps improve readability and
-  maintainability of your code, try to avoid them in comparisons.
 
 
 .. _pylint.extensions.redefined_variable_type:
@@ -612,14 +548,24 @@ See also :ref:`parameter_documentation checker's options' documentation <paramet
 
 Parameter Documentation checker Messages
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-:multiple-constructor-doc (W9005): *"%s" has constructor parameters documented in class and %s*
+:differing-param-doc (W9017): *"%s" differing in parameter documentation*
+  Please check parameter names in declarations.
+:differing-type-doc (W9018): *"%s" differing in parameter type documentation*
+  Please check parameter names in type declarations.
+:multiple-constructor-doc (W9005): *"%s" has constructor parameters documented in class and __init__*
   Please remove parameter declarations in the class or constructor.
+:missing-param-doc (W9015): *"%s" missing in parameter documentation*
+  Please add parameter declarations for all parameters.
+:missing-type-doc (W9016): *"%s" missing in parameter type documentation*
+  Please add parameter type declarations for all parameters.
 :missing-raises-doc (W9006): *"%s" not documented as being raised*
   Please document exceptions for all raised exception types.
-:redundant-returns-doc (W9008): *Redundant returns documentation*
-  Please remove the return/rtype documentation from this method.
-:redundant-yields-doc (W9010): *Redundant yields documentation*
-  Please remove the yields documentation from this method.
+:useless-param-doc (W9019): *"%s" useless ignored parameter documentation*
+  Please remove the ignored parameter documentation.
+:useless-type-doc (W9020): *"%s" useless ignored parameter type documentation*
+  Please remove the ignored parameter type documentation.
+:missing-any-param-doc (W9021): *Missing any documentation in "%s"*
+  Please add parameter and/or type documentation.
 :missing-return-doc (W9011): *Missing return documentation*
   Please add documentation about what this method returns.
 :missing-return-type-doc (W9012): *Missing return type documentation*
@@ -628,20 +574,10 @@ Parameter Documentation checker Messages
   Please add documentation about what this generator yields.
 :missing-yield-type-doc (W9014): *Missing yield type documentation*
   Please document the type yielded by this method.
-:missing-param-doc (W9015): *"%s" missing in parameter documentation*
-  Please add parameter declarations for all parameters.
-:missing-type-doc (W9016): *"%s" missing in parameter type documentation*
-  Please add parameter type declarations for all parameters.
-:differing-param-doc (W9017): *"%s" differing in parameter documentation*
-  Please check parameter names in declarations.
-:differing-type-doc (W9018): *"%s" differing in parameter type documentation*
-  Please check parameter names in type declarations.
-:useless-param-doc (W9019): *"%s" useless ignored parameter documentation*
-  Please remove the ignored parameter documentation.
-:useless-type-doc (W9020): *"%s" useless ignored parameter type documentation*
-  Please remove the ignored parameter type documentation.
-:missing-any-param-doc (W9021): *Missing any documentation in "%s"*
-  Please add parameter and/or type documentation.
+:redundant-returns-doc (W9008): *Redundant returns documentation*
+  Please remove the return/rtype documentation from this method.
+:redundant-yields-doc (W9010): *Redundant yields documentation*
+  Please remove the yields documentation from this method.
 
 
 .. _pylint.extensions.redefined_loop_name:
@@ -703,18 +639,9 @@ Typing checker Messages
 :consider-using-alias (R6002): *'%s' will be deprecated with PY39, consider using '%s' instead%s*
   Only emitted if 'runtime-typing=no' and a deprecated typing alias is used in
   a type annotation context in Python 3.7 or 3.8.
-:consider-alternative-union-syntax (R6003): *Consider using alternative union syntax instead of '%s'%s*
-  Emitted when ``typing.Union`` or ``typing.Optional`` is used instead of the
-  shorthand union syntax. For example, ``Union[int, float]`` instead of ``int |
-  float``. Using the shorthand for unions aligns with Python typing
-  recommendations, removes the need for imports, and avoids confusion in
-  function signatures.
-:redundant-typehint-argument (R6006): *Type `%s` is used more than once in union type annotation. Remove redundant typehints.*
-  Duplicated type arguments will be skipped by `mypy` tool, therefore should be
-  removed to avoid confusion.
-:unnecessary-default-type-args (R6007): *Type `%s` has unnecessary default type args. Change it to `%s`.*
-  Emitted when types have default type args which can be omitted. Mainly used
-  for `typing.Generator` and `typing.AsyncGenerator`.
+:consider-alternative-union-syntax (R6003): *Consider using alternative Union syntax instead of '%s'%s*
+  Emitted when 'typing.Union' or 'typing.Optional' is used instead of the
+  alternative Union syntax 'int | None'.
 
 
 .. _pylint.extensions.while_used:
@@ -729,4 +656,3 @@ While Used checker Messages
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 :while-used (W0149): *Used `while` loop*
   Unbounded `while` loops can often be rewritten as bounded `for` loops.
-  Exceptions can be made for cases such as event loops, listeners, etc.

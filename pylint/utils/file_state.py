@@ -1,27 +1,34 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 from __future__ import annotations
 
 import collections
+import sys
+import warnings
 from collections import defaultdict
 from collections.abc import Iterator
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Dict
 
 from astroid import nodes
 
 from pylint.constants import (
     INCOMPATIBLE_WITH_USELESS_SUPPRESSION,
-    MessageDisableReason,
+    MSG_STATE_SCOPE_MODULE,
     WarningScope,
 )
+
+if sys.version_info >= (3, 8):
+    from typing import Literal
+else:
+    from typing_extensions import Literal
 
 if TYPE_CHECKING:
     from pylint.message import MessageDefinition, MessageDefinitionStore
 
 
-MessageStateDict = dict[str, dict[int, bool]]
+MessageStateDict = Dict[str, Dict[int, bool]]
 
 
 class FileState:
@@ -29,18 +36,30 @@ class FileState:
 
     def __init__(
         self,
-        modname: str,
-        msg_store: MessageDefinitionStore,
+        modname: str | None = None,
+        msg_store: MessageDefinitionStore | None = None,
         node: nodes.Module | None = None,
         *,
         is_base_filestate: bool = False,
     ) -> None:
+        if modname is None:
+            warnings.warn(
+                "FileState needs a string as modname argument. "
+                "This argument will be required in pylint 3.0",
+                DeprecationWarning,
+            )
+        if msg_store is None:
+            warnings.warn(
+                "FileState needs a 'MessageDefinitionStore' as msg_store argument. "
+                "This argument will be required in pylint 3.0",
+                DeprecationWarning,
+            )
         self.base_name = modname
         self._module_msgs_state: MessageStateDict = {}
         self._raw_module_msgs_state: MessageStateDict = {}
-        self._ignored_msgs: defaultdict[tuple[str, int], set[int]] = (
-            collections.defaultdict(set)
-        )
+        self._ignored_msgs: defaultdict[
+            tuple[str, int], set[int]
+        ] = collections.defaultdict(set)
         self._suppression_mapping: dict[tuple[str, int], int] = {}
         self._module = node
         if node:
@@ -53,6 +72,24 @@ class FileState:
         PyLinter.
         """
 
+    def collect_block_lines(
+        self, msgs_store: MessageDefinitionStore, module_node: nodes.Module
+    ) -> None:
+        """Walk the AST to collect block level options line numbers."""
+        warnings.warn(
+            "'collect_block_lines' has been deprecated and will be removed in pylint 3.0.",
+            DeprecationWarning,
+        )
+        for msg, lines in self._module_msgs_state.items():
+            self._raw_module_msgs_state[msg] = lines.copy()
+        orig_state = self._module_msgs_state.copy()
+        self._module_msgs_state = {}
+        self._suppression_mapping = {}
+        self._effective_max_line_number = module_node.tolineno
+        for msgid, lines in orig_state.items():
+            for msgdef in msgs_store.get_message_definitions(msgid):
+                self._set_state_on_block_lines(msgs_store, module_node, msgdef, lines)
+
     def _set_state_on_block_lines(
         self,
         msgs_store: MessageDefinitionStore,
@@ -63,10 +100,8 @@ class FileState:
         """Recursively walk (depth first) AST to collect block level options
         line numbers and set the state correctly.
         """
-        # Avoid recursing into child nodes on the same line.
-        if node.lineno != node.end_lineno:
-            for child in node.get_children():
-                self._set_state_on_block_lines(msgs_store, child, msg, msg_state)
+        for child in node.get_children():
+            self._set_state_on_block_lines(msgs_store, child, msg, msg_state)
         # first child line number used to distinguish between disable
         # which are the first child of scoped node with those defined later.
         # For instance in the code below:
@@ -159,46 +194,30 @@ class FileState:
                     state = lines[line]
                     original_lineno = line
 
-                self._set_message_state_on_line(msg, line, state, original_lineno)
+                # Update suppression mapping
+                if not state:
+                    self._suppression_mapping[(msg.msgid, line)] = original_lineno
+                else:
+                    self._suppression_mapping.pop((msg.msgid, line), None)
 
+                # Update message state for respective line
+                try:
+                    self._module_msgs_state[msg.msgid][line] = state
+                except KeyError:
+                    self._module_msgs_state[msg.msgid] = {line: state}
             del lines[lineno]
 
-    def _set_message_state_on_line(
-        self,
-        msg: MessageDefinition,
-        line: int,
-        state: bool,
-        original_lineno: int,
-    ) -> None:
-        """Set the state of a message on a line."""
-        # Update suppression mapping
-        if not state:
-            self._suppression_mapping[(msg.msgid, line)] = original_lineno
-        else:
-            self._suppression_mapping.pop((msg.msgid, line), None)
-
-        # Update message state for respective line
-        try:
-            self._module_msgs_state[msg.msgid][line] = state
-        except KeyError:
-            self._module_msgs_state[msg.msgid] = {line: state}
-
-    def set_msg_status(
-        self,
-        msg: MessageDefinition,
-        line: int,
-        status: bool,
-        scope: str = "package",
-    ) -> None:
+    def set_msg_status(self, msg: MessageDefinition, line: int, status: bool) -> None:
         """Set status (enabled/disable) for a given message at a given line."""
         assert line > 0
-        if scope != "line":
-            # Expand the status to cover all relevant block lines
-            self._set_state_on_block_lines(
-                self._msgs_store, self._module, msg, {line: status}
-            )
-        else:
-            self._set_message_state_on_line(msg, line, status, line)
+        assert self._module
+        # TODO: 3.0: Remove unnecessary assertion
+        assert self._msgs_store
+
+        # Expand the status to cover all relevant block lines
+        self._set_state_on_block_lines(
+            self._msgs_store, self._module, msg, {line: status}
+        )
 
         # Store the raw value
         try:
@@ -207,18 +226,15 @@ class FileState:
             self._raw_module_msgs_state[msg.msgid] = {line: status}
 
     def handle_ignored_message(
-        self,
-        state_scope: MessageDisableReason | None,
-        msgid: str,
-        line: int | None,
+        self, state_scope: Literal[0, 1, 2] | None, msgid: str, line: int | None
     ) -> None:
         """Report an ignored message.
 
-        ``state_scope`` indicates whether the message was disabled
-        inline in the module, globally in the configuration, or filtered
-        out by the ``--confidence`` setting.
+        state_scope is either MSG_STATE_SCOPE_MODULE or MSG_STATE_SCOPE_CONFIG,
+        depending on whether the message was disabled locally in the module,
+        or globally.
         """
-        if state_scope == MessageDisableReason.MODULE:
+        if state_scope == MSG_STATE_SCOPE_MODULE:
             assert isinstance(line, int)  # should always be int inside module scope
 
             try:
@@ -256,4 +272,4 @@ class FileState:
                 )
 
     def get_effective_max_line_number(self) -> int | None:
-        return self._effective_max_line_number  # type: ignore[no-any-return]
+        return self._effective_max_line_number

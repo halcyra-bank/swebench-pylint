@@ -3,6 +3,5 @@ def divide(x, y):
     try:
         result = x / y
     except ZeroDivisionError:
-        # +1: [bad-exception-cause]
-        raise ValueError(f"Division by zero when dividing {x} by {y} !") from result
+        raise ValueError(f"Division by zero when dividing {x} by {y} !") from result  # [bad-exception-cause]
     return result

@@ -1,6 +1,6 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 """Variables checkers for Python code."""
 
@@ -8,8 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import astroid
-from astroid import arguments, bases, nodes
+from astroid import arguments, nodes
 
 from pylint.checkers import BaseChecker, utils
 from pylint.interfaces import INFERENCE
@@ -23,7 +22,6 @@ class MethodArgsChecker(BaseChecker):
 
     Checks for
     * missing-timeout
-    * positional-only-arguments-expected
     """
 
     name = "method_args"
@@ -35,12 +33,6 @@ class MethodArgsChecker(BaseChecker):
             "for a long time. If no timeout is specified explicitly the default value "
             "is used. For example for 'requests' the program will never time out "
             "(i.e. hang indefinitely).",
-        ),
-        "E3102": (
-            "`%s()` got some positional-only arguments passed as keyword arguments: %s",
-            "positional-only-arguments-expected",
-            "Emitted when positional-only arguments have been passed as keyword arguments. "
-            "Remove the keywords for the affected arguments in the function call.",
         ),
     }
     options = (
@@ -65,14 +57,8 @@ class MethodArgsChecker(BaseChecker):
         ),
     )
 
-    @utils.only_required_for_messages(
-        "missing-timeout", "positional-only-arguments-expected"
-    )
+    @utils.only_required_for_messages("missing-timeout")
     def visit_call(self, node: nodes.Call) -> None:
-        self._check_missing_timeout(node)
-        self._check_positional_only_arguments_expected(node)
-
-    def _check_missing_timeout(self, node: nodes.Call) -> None:
         """Check if the call needs a timeout parameter based on package.func_name
         configured in config.timeout_methods.
 
@@ -83,9 +69,6 @@ class MethodArgsChecker(BaseChecker):
         if (
             inferred
             and not call_site.has_invalid_keywords()
-            and isinstance(
-                inferred, (nodes.FunctionDef, nodes.ClassDef, bases.UnboundMethod)
-            )
             and inferred.qname() in self.linter.config.timeout_methods
         ):
             keyword_arguments = [keyword.arg for keyword in node.keywords]
@@ -97,32 +80,6 @@ class MethodArgsChecker(BaseChecker):
                     args=(node.func.as_string(),),
                     confidence=INFERENCE,
                 )
-
-    def _check_positional_only_arguments_expected(self, node: nodes.Call) -> None:
-        """Check if positional only arguments have been passed as keyword arguments by
-        inspecting its method definition.
-        """
-        inferred_func = utils.safe_infer(node.func)
-        while isinstance(inferred_func, (astroid.BoundMethod, astroid.UnboundMethod)):
-            inferred_func = inferred_func._proxied
-        if not (
-            isinstance(inferred_func, (nodes.FunctionDef))
-            and inferred_func.args.posonlyargs
-        ):
-            return
-        if inferred_func.args.kwarg:
-            return
-        pos_args = [a.name for a in inferred_func.args.posonlyargs]
-        kws = [k.arg for k in node.keywords if k.arg in pos_args]
-        if not kws:
-            return
-
-        self.add_message(
-            "positional-only-arguments-expected",
-            node=node,
-            args=(node.func.as_string(), ", ".join(f"'{k}'" for k in kws)),
-            confidence=INFERENCE,
-        )
 
 
 def register(linter: PyLinter) -> None:

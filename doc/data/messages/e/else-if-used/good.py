@@ -1,6 +1,1 @@
-if input():
-    pass
-elif len(input()) >= 10:
-    pass
-else:
-    pass
+# This is a placeholder for correct code for this message.

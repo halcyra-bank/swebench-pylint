@@ -79,7 +79,7 @@ Release date: 2021-07-20
 
   Closes #4715
 
-* Clarify documentation for :ref:`consider-using-from-import`
+* Clarify documentation for consider-using-from-import
 
 * Don't emit ``unreachable`` warning for empty generator functions
 
@@ -288,7 +288,7 @@ Release date: 2021-06-29
   Closes #585
 
 * Fix a crash when a plugin from the configuration could not be loaded and raise an error
-  :ref:`bad-plugin-value`' instead
+  'bad-plugin-value' instead
 
   Closes #4555
 
@@ -304,12 +304,12 @@ Release date: 2021-06-29
 
 * Fix false-positive ``no-member`` with generic base class
 
-  Closes pylint-dev/astroid#942
+  Closes PyCQA/astroid#942
 
 * Fix ``assigning-non-slot`` false-positive with base that inherits from ``typing.Generic``
 
   Closes #4509
-  Closes pylint-dev/astroid#999
+  Closes PyCQA/astroid#999
 
 * New checker ``invalid-all-format``. Emitted when ``__all__`` has an invalid format,
   i.e. isn't a ``tuple`` or ``list``.

@@ -1,6 +1,6 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 from __future__ import annotations
 
@@ -9,10 +9,10 @@ from astroid import nodes
 
 from pylint import checkers
 from pylint.checkers import utils
-from pylint.interfaces import HIGH, INFERENCE
 
 
 class RecommendationChecker(checkers.BaseChecker):
+
     name = "refactoring"
     msgs = {
         "C0200": (
@@ -54,10 +54,10 @@ class RecommendationChecker(checkers.BaseChecker):
             "are more efficient than ``sets``.",
         ),
         "C0209": (
-            "Formatting a regular string which could be an f-string",
+            "Formatting a regular string which could be a f-string",
             "consider-using-f-string",
             "Used when we detect a string that is being formatted with format() or % "
-            "which could potentially be an f-string. The use of f-strings is preferred. "
+            "which could potentially be a f-string. The use of f-strings is preferred. "
             "Requires Python 3.6 and ``py-version >= 3.6``.",
         ),
     }
@@ -67,7 +67,7 @@ class RecommendationChecker(checkers.BaseChecker):
         self._py36_plus = py_version >= (3, 6)
 
     @staticmethod
-    def _is_builtin(node: nodes.NodeNG, function: str) -> bool:
+    def _is_builtin(node, function):
         inferred = utils.safe_infer(node)
         if not inferred:
             return False
@@ -85,13 +85,10 @@ class RecommendationChecker(checkers.BaseChecker):
             return
         if node.func.attrname != "keys":
             return
-
-        if isinstance(node.parent, nodes.BinOp) and node.parent.op in {"&", "|", "^"}:
-            return
-
         comp_ancestor = utils.get_node_first_ancestor_of_type(node, nodes.Compare)
-        if isinstance(node.parent, (nodes.For, nodes.Comprehension)) or (
-            comp_ancestor
+        if (
+            isinstance(node.parent, (nodes.For, nodes.Comprehension))
+            or comp_ancestor
             and any(
                 op
                 for op, comparator in comp_ancestor.ops
@@ -99,16 +96,18 @@ class RecommendationChecker(checkers.BaseChecker):
                 and (comparator in node.node_ancestors() or comparator is node)
             )
         ):
-            match utils.safe_infer(node.func):
-                case astroid.BoundMethod(bound=nodes.Dict()):
-                    self.add_message(
-                        "consider-iterating-dictionary", node=node, confidence=INFERENCE
-                    )
+            inferred = utils.safe_infer(node.func)
+            if not isinstance(inferred, astroid.BoundMethod) or not isinstance(
+                inferred.bound, nodes.Dict
+            ):
+                return
+            self.add_message("consider-iterating-dictionary", node=node)
 
     def _check_use_maxsplit_arg(self, node: nodes.Call) -> None:
         """Add message when accessing first or last elements of a str.split() or
         str.rsplit().
         """
+
         # Check if call is split() or rsplit()
         if not (
             isinstance(node.func, nodes.Attribute)
@@ -116,28 +115,18 @@ class RecommendationChecker(checkers.BaseChecker):
             and isinstance(utils.safe_infer(node.func), astroid.BoundMethod)
         ):
             return
-        inferred_expr = utils.safe_infer(node.func.expr)
-        if isinstance(inferred_expr, astroid.Instance) and any(
-            inferred_expr.nodes_of_class(nodes.ClassDef)
-        ):
-            return
 
-        confidence = HIGH
         try:
             sep = utils.get_argument_from_call(node, 0, "sep")
         except utils.NoSuchArgumentError:
-            sep = utils.infer_kwarg_from_call(node, keyword="sep")
-            confidence = INFERENCE
-            if not sep:
-                return
+            return
 
         try:
             # Ignore if maxsplit arg has been set
             utils.get_argument_from_call(node, 1, "maxsplit")
             return
         except utils.NoSuchArgumentError:
-            if utils.infer_kwarg_from_call(node, keyword="maxsplit"):
-                return
+            pass
 
         if isinstance(node.parent, nodes.Subscript):
             try:
@@ -153,13 +142,15 @@ class RecommendationChecker(checkers.BaseChecker):
                     if not loop_node.parent_of(node):
                         continue
 
-                    # Check if var is reassigned within loop (any binding:
-                    # assignment, augmented assignment, unpacking, walrus...)
-                    if any(
-                        assign_name.name == node.parent.slice.name
-                        for assign_name in loop_node.nodes_of_class(nodes.AssignName)
-                    ):
-                        return
+                    # Check if var is mutated within loop (Assign/AugAssign)
+                    for assignment_node in loop_node.nodes_of_class(nodes.AugAssign):
+                        if node.parent.slice.name == assignment_node.target.name:
+                            return
+                    for assignment_node in loop_node.nodes_of_class(nodes.Assign):
+                        if node.parent.slice.name in [
+                            n.name for n in assignment_node.targets
+                        ]:
+                            return
 
             if subscript_value in (-1, 0):
                 fn_name = node.func.attrname
@@ -169,12 +160,7 @@ class RecommendationChecker(checkers.BaseChecker):
                     + new_fn
                     + f"({sep.as_string()}, maxsplit=1)[{subscript_value}]"
                 )
-                self.add_message(
-                    "use-maxsplit-arg",
-                    node=node,
-                    args=(new_name,),
-                    confidence=confidence,
-                )
+                self.add_message("use-maxsplit-arg", node=node, args=(new_name,))
 
     @utils.only_required_for_messages(
         "consider-using-enumerate",
@@ -208,14 +194,15 @@ class RecommendationChecker(checkers.BaseChecker):
             return
 
         # Is it a proper len call?
-        match node.iter.args:
-            case [
-                *_,
-                nodes.Call(func=second_func, args=[iterating_object]),
-            ] if self._is_builtin(second_func, "len"):
-                pass
-            case _:
-                return
+        if not isinstance(node.iter.args[-1], nodes.Call):
+            return
+        second_func = node.iter.args[-1].func
+        if not self._is_builtin(second_func, "len"):
+            return
+        len_args = node.iter.args[-1].args
+        if not len_args or len(len_args) != 1:
+            return
+        iterating_object = len_args[0]
         if isinstance(iterating_object, nodes.Name):
             expected_subscript_val_type = nodes.Name
         elif isinstance(iterating_object, nodes.Attribute):
@@ -224,15 +211,11 @@ class RecommendationChecker(checkers.BaseChecker):
             return
         # If we're defining __iter__ on self, enumerate won't work
         scope = node.scope()
-        match iterating_object:
-            case nodes.Name(name="self") if scope.name == "__iter__":
-                return
-
-        # ``consider-using-enumerate`` only applies to a simple loop variable.
-        # A tuple or attribute target (e.g. ``for self.idx in range(len(x))``)
-        # cannot be rewritten with ``enumerate``, and accessing
-        # ``node.target.name`` on such a target raises AttributeError (#10099).
-        if not isinstance(node.target, nodes.AssignName):
+        if (
+            isinstance(iterating_object, nodes.Name)
+            and iterating_object.name == "self"
+            and scope.name == "__iter__"
+        ):
             return
 
         # Verify that the body of the for loop uses a subscript
@@ -254,14 +237,10 @@ class RecommendationChecker(checkers.BaseChecker):
                     # name for the iterating object was used.
                     continue
                 if value.name == node.target.name and (
-                    (
-                        isinstance(subscript.value, nodes.Name)
-                        and iterating_object.name == subscript.value.name
-                    )
-                    or (
-                        isinstance(subscript.value, nodes.Attribute)
-                        and iterating_object.attrname == subscript.value.attrname
-                    )
+                    isinstance(subscript.value, nodes.Name)
+                    and iterating_object.name == subscript.value.name
+                    or isinstance(subscript.value, nodes.Attribute)
+                    and iterating_object.attrname == subscript.value.attrname
                 ):
                     self.add_message("consider-using-enumerate", node=node)
                     return
@@ -276,13 +255,6 @@ class RecommendationChecker(checkers.BaseChecker):
         if iterating_object_name is None:
             return
 
-        # ``consider-using-dict-items`` only applies to a simple loop variable.
-        # An attribute or subscript target (e.g. ``for self.key in d``) cannot be
-        # rewritten with ``.items()``, and accessing ``node.target.name`` on such
-        # a target raises AttributeError (#10099).
-        if not isinstance(node.target, nodes.AssignName):
-            return
-
         # Verify that the body of the for loop uses a subscript
         # with the object that was iterated. This uses some heuristics
         # in order to make sure that the same object is used in the
@@ -293,10 +265,10 @@ class RecommendationChecker(checkers.BaseChecker):
                     continue
 
                 value = subscript.slice
-                if not (
-                    isinstance(value, nodes.Name)
-                    and value.name == node.target.name
-                    and iterating_object_name == subscript.value.as_string()
+                if (
+                    not isinstance(value, nodes.Name)
+                    or value.name != node.target.name
+                    or iterating_object_name != subscript.value.as_string()
                 ):
                     continue
                 last_definition_lineno = value.lookup(value.name)[1][-1].lineno
@@ -309,16 +281,11 @@ class RecommendationChecker(checkers.BaseChecker):
                 if (
                     isinstance(subscript.parent, nodes.Assign)
                     and subscript in subscript.parent.targets
-                ) or (
-                    isinstance(subscript.parent, nodes.AugAssign)
+                    or isinstance(subscript.parent, nodes.AugAssign)
                     and subscript == subscript.parent.target
                 ):
                     # Ignore this subscript if it is the target of an assignment
                     # Early termination as dict index lookup is necessary
-                    return
-                if isinstance(subscript.parent, nodes.Delete):
-                    # Ignore this subscript if the index is used to delete a
-                    # dictionary item.
                     return
 
                 self.add_message("consider-using-dict-items", node=node)
@@ -340,21 +307,16 @@ class RecommendationChecker(checkers.BaseChecker):
         if iterating_object_name is None:
             return
 
-        # See ``_check_consider_using_dict_items``: a non-name target has no
-        # ``.name`` and cannot be rewritten with ``.items()`` (#10099).
-        if not isinstance(node.target, nodes.AssignName):
-            return
-
         for child in node.parent.get_children():
             for subscript in child.nodes_of_class(nodes.Subscript):
                 if not isinstance(subscript.value, (nodes.Name, nodes.Attribute)):
                     continue
 
                 value = subscript.slice
-                if not (
-                    isinstance(value, nodes.Name)
-                    and value.name == node.target.name
-                    and iterating_object_name == subscript.value.as_string()
+                if (
+                    not isinstance(value, nodes.Name)
+                    or value.name != node.target.name
+                    or iterating_object_name != subscript.value.as_string()
                 ):
                     continue
 
@@ -364,16 +326,9 @@ class RecommendationChecker(checkers.BaseChecker):
     def _check_use_sequence_for_iteration(
         self, node: nodes.For | nodes.Comprehension
     ) -> None:
-        """Check if code iterates over an in-place defined set.
-
-        Sets using `*` are not considered in-place.
-        """
-        if isinstance(node.iter, nodes.Set) and not any(
-            utils.has_starred_node_recursive(node)
-        ):
-            self.add_message(
-                "use-sequence-for-iteration", node=node.iter, confidence=HIGH
-            )
+        """Check if code iterates over an in-place defined set."""
+        if isinstance(node.iter, nodes.Set):
+            self.add_message("use-sequence-for-iteration", node=node.iter)
 
     @utils.only_required_for_messages("consider-using-f-string")
     def visit_const(self, node: nodes.Const) -> None:
@@ -396,26 +351,24 @@ class RecommendationChecker(checkers.BaseChecker):
             if not isinstance(node.parent.parent, nodes.Call):
                 return
 
-            # Don't raise message on bad format string
-            try:
-                keyword_args = [
-                    i[0] for i in utils.parse_format_method_string(node.value)[0]
-                ]
-            except utils.IncompleteFormatString:
-                return
-
             if node.parent.parent.args:
                 for arg in node.parent.parent.args:
                     # If star expressions with more than 1 element are being used
                     if isinstance(arg, nodes.Starred):
                         inferred = utils.safe_infer(arg.value)
-                        if isinstance(inferred, nodes.List) and len(inferred.elts) > 1:
+                        if (
+                            isinstance(inferred, astroid.List)
+                            and len(inferred.elts) > 1
+                        ):
                             return
                     # Backslashes can't be in f-string expressions
                     if "\\" in arg.as_string():
                         return
 
             elif node.parent.parent.keywords:
+                keyword_args = [
+                    i[0] for i in utils.parse_format_method_string(node.value)[0]
+                ]
                 for keyword in node.parent.parent.keywords:
                     # If keyword is used multiple times
                     if keyword_args.count(keyword.arg) > 1:
@@ -424,15 +377,17 @@ class RecommendationChecker(checkers.BaseChecker):
                     keyword = utils.safe_infer(keyword.value)
 
                     # If lists of more than one element are being unpacked
-                    if (
-                        isinstance(keyword, nodes.Dict)
-                        and len(keyword.items) > 1
-                        and len(keyword_args) > 1
-                    ):
-                        return
+                    if isinstance(keyword, nodes.Dict):
+                        if len(keyword.items) > 1 and len(keyword_args) > 1:
+                            return
 
             # If all tests pass, then raise message
-            self.add_message("consider-using-f-string", node=node)
+            self.add_message(
+                "consider-using-f-string",
+                node=node,
+                line=node.lineno,
+                col_offset=node.col_offset,
+            )
 
         elif isinstance(node.parent, nodes.BinOp) and node.parent.op == "%":
             # Backslashes can't be in f-string expressions
@@ -440,20 +395,25 @@ class RecommendationChecker(checkers.BaseChecker):
                 return
 
             # If % applied to another type than str, it's modulo and can't be replaced by formatting
-            if not (
-                hasattr(node.parent.left, "value")
-                and isinstance(node.parent.left.value, str)
+            if not hasattr(node.parent.left, "value") or not isinstance(
+                node.parent.left.value, str
             ):
                 return
 
-            # Brackets can be inconvenient in f-string expressions
-            if "{" in node.parent.left.value or "}" in node.parent.left.value:
-                return
+            inferred_right = utils.safe_infer(node.parent.right)
 
             # If dicts or lists of length > 1 are used
-            match utils.safe_infer(node.parent.right):
-                case nodes.Dict(items=items) | nodes.List(elts=items) if len(items) > 1:
+            if isinstance(inferred_right, nodes.Dict):
+                if len(inferred_right.items) > 1:
+                    return
+            elif isinstance(inferred_right, nodes.List):
+                if len(inferred_right.elts) > 1:
                     return
 
             # If all tests pass, then raise message
-            self.add_message("consider-using-f-string", node=node)
+            self.add_message(
+                "consider-using-f-string",
+                node=node,
+                line=node.lineno,
+                col_offset=node.col_offset,
+            )

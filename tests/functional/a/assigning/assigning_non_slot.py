@@ -1,17 +1,15 @@
 """ Checks assigning attributes not found in class slots
 will trigger assigning-non-slot warning.
 """
-# pylint: disable=too-few-public-methods, missing-docstring, import-error, redundant-u-string-prefix, unnecessary-dunder-call
-# pylint: disable=attribute-defined-outside-init
-
+# pylint: disable=too-few-public-methods, missing-docstring, import-error, useless-object-inheritance, redundant-u-string-prefix, unnecessary-dunder-call
 from collections import deque
 
 from missing import Unknown
 
-class Empty:
+class Empty(object):
     """ empty """
 
-class Bad:
+class Bad(object):
     """ missing not in slots. """
 
     __slots__ = ['member']
@@ -19,7 +17,7 @@ class Bad:
     def __init__(self):
         self.missing = 42 # [assigning-non-slot]
 
-class Bad2:
+class Bad2(object):
     """ missing not in slots """
     __slots__ = [deque.__name__, 'member']
 
@@ -47,7 +45,7 @@ class Good(Empty):
     def __init__(self):
         self.missing = 42
 
-class Good2:
+class Good2(object):
     """ Using __dict__ in slots will be safe. """
 
     __slots__ = ['__dict__', 'comp']
@@ -56,7 +54,7 @@ class Good2:
         self.comp = 4
         self.missing = 5
 
-class PropertyGood:
+class PropertyGood(object):
     """ Using properties is safe. """
 
     __slots__ = ['tmp', '_value']
@@ -73,7 +71,7 @@ class PropertyGood:
     def __init__(self):
         self.test = 42
 
-class PropertyGood2:
+class PropertyGood2(object):
     """ Using properties in the body of the class is safe. """
     __slots__ = ['_value']
 
@@ -89,7 +87,7 @@ class PropertyGood2:
     def __init__(self):
         self.test = 24
 
-class UnicodeSlots:
+class UnicodeSlots(object):
     """Using unicode objects in __slots__ is okay.
 
     On Python 3.3 onward, u'' is equivalent to '',
@@ -102,7 +100,7 @@ class UnicodeSlots:
         self.second = 24
 
 
-class DataDescriptor:
+class DataDescriptor(object):
     def __init__(self, name, default=''):
         self.__name = name
         self.__default = default
@@ -114,12 +112,12 @@ class DataDescriptor:
         setattr(inst, self.__name, value)
 
 
-class NonDataDescriptor:
+class NonDataDescriptor(object):
     def __get__(self, inst, cls):
         return 42
 
 
-class SlotsWithDescriptor:
+class SlotsWithDescriptor(object):
     __slots__ = ['_err']
     data_descriptor = DataDescriptor('_err')
     non_data_descriptor = NonDataDescriptor()
@@ -131,30 +129,25 @@ def dont_emit_for_descriptors():
     # This should not emit, because attr is
     # a data descriptor
     inst.data_descriptor = 'foo'
-    inst.non_data_descriptor = 'lala'
+    inst.non_data_descriptor = 'lala' # [assigning-non-slot]
 
 
-class ClassWithSlots:
+class ClassWithSlots(object):
     __slots__ = ['foobar']
 
 
-class ClassWithoutSlots:
-    pass
-
-
-class ClassReassigningDunderClass:
+class ClassReassigningDunderClass(object):
     __slots__ = ['foobar']
 
     def release(self):
         self.__class__ = ClassWithSlots
 
 
-class ClassReassingingInvalidLayoutClass:
+class ClassReassingingInvalidLayoutClass(object):
     __slots__ = []
 
     def release(self):
-        self.__class__ = ClassWithSlots  # [assigning-non-slot]
-        self.test = 'test'  # [assigning-non-slot]
+        self.__class__ = ClassWithSlots # [assigning-non-slot]
 
 
 # pylint: disable=attribute-defined-outside-init
@@ -171,10 +164,10 @@ from typing import (
     TypeVar,
 )
 
-TypeT = TypeVar('TypeT')
+TYPE = TypeVar('TYPE')
 
 
-class Cls(Generic[TypeT]):
+class Cls(Generic[TYPE]):
     """ Simple class with slots """
     __slots__ = ['value']
 
@@ -182,7 +175,7 @@ class Cls(Generic[TypeT]):
         self.value = value
 
 
-class ClassDefiningSetattr:
+class ClassDefiningSetattr(object):
     __slots__ = ["foobar"]
 
     def __init__(self):
@@ -207,68 +200,3 @@ def dont_emit_for_defined_setattr():
 
     child = ClassWithParentDefiningSetattr()
     child.non_existent = "non-existent"
-
-class ColorCls:
-    __slots__ = ()
-    COLOR = "red"
-
-
-class Child(ColorCls):
-    __slots__ = ()
-
-
-repro = Child()
-Child.COLOR = "blue"
-
-class MyDescriptor:
-    """Basic descriptor."""
-
-    def __get__(self, instance, owner):
-        return 42
-
-    def __set__(self, instance, value):
-        pass
-
-
-# Regression test from https://github.com/pylint-dev/pylint/issues/6001
-class Base:
-    __slots__ = ()
-
-    attr2 = MyDescriptor()
-
-
-class Repro(Base):
-    __slots__ = ()
-
-
-repro = Repro()
-repro.attr2 = "anything"
-
-
-# Crash regression: ``x.__class__`` targets outside a plain assignment
-# and unresolvable assigned values used to crash.
-# See https://github.com/pylint-dev/pylint/issues/11267
-class ClassReassigningDunderClassDifferently:
-    __slots__ = ['foobar']
-
-    def release_in_loop(self):
-        for self.__class__ in [ClassWithSlots]:
-            pass
-
-    def release_in_tuple(self):
-        self.__class__, myvar = ClassWithSlots, 'test'
-        print(myvar)
-
-    def release_undefined_name(self):
-        # pylint: disable-next=undefined-variable
-        self.__class__ = UndefinedClass  # [assigning-non-slot]
-
-    def release_to_class_without_slots(self):
-        # A class without ``__slots__`` has a different layout, which CPython
-        # rejects at runtime too.
-        self.__class__ = ClassWithoutSlots  # [assigning-non-slot]
-
-    def release_in_starred_target(self):
-        # +1: [assigning-non-slot,invalid-class-object]
-        *self.__class__, myvar = [1, 2]
-        print(myvar)

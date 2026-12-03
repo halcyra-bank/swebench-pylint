@@ -1,5 +1,5 @@
 # pylint:disable=missing-docstring, unreachable, using-constant-test, invalid-name, bare-except
-# pylint:disable=try-except-raise, undefined-variable, too-few-public-methods, superfluous-parens, no-else-raise
+# pylint:disable=try-except-raise, undefined-variable, too-few-public-methods, superfluous-parens
 
 try:
     1 / 0

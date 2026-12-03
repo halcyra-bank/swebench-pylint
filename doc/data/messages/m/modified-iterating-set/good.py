@@ -1,3 +1,1 @@
-fruits = {"apple", "orange", "mango"}
-for fruit in fruits.copy():
-    fruits.add(fruit + "yum")
+# This is a placeholder for correct code for this message.

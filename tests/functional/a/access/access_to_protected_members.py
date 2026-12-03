@@ -1,8 +1,9 @@
 # pylint: disable=too-few-public-methods, super-init-not-called
-# pylint: disable=no-classmethod-decorator
+# pylint: disable=no-classmethod-decorator,useless-object-inheritance
 """Test external access to protected class members."""
+from __future__ import print_function
 
-class MyClass:
+class MyClass(object):
     """Class with protected members."""
     _cls_protected = 5
 
@@ -43,7 +44,7 @@ INST._cls_protected = 3  # [protected-access]
 print(INST._cls_protected)  # [protected-access]
 
 
-class Issue1031:
+class Issue1031(object):
     """Test for GitHub issue 1031"""
     _attr = 1
 
@@ -58,7 +59,7 @@ class Issue1031:
         return None
 
 
-class Issue1802:
+class Issue1802(object):
     """Test for GitHub issue 1802"""
     def __init__(self, value):
         self._foo = value
@@ -100,7 +101,7 @@ class Issue1802:
         return False
 
 
-class Issue1159OtherClass:
+class Issue1159OtherClass(object):
     """Test for GitHub issue 1159"""
 
     _foo = 0
@@ -109,7 +110,7 @@ class Issue1159OtherClass:
         self._bar = 0
 
 
-class Issue1159:
+class Issue1159(object):
     """Test for GitHub issue 1159"""
 
     _foo = 0
@@ -215,7 +216,7 @@ class Issue1159Subclass(Issue1159):
 class Issue3066:
     """Test for GitHub issue 3066
     Accessing of attributes/methods of inner and outer classes
-    https://github.com/pylint-dev/pylint/issues/3066"""
+    https://github.com/PyCQA/pylint/issues/3066"""
 
     attr = 0
     _attr = 1
@@ -274,19 +275,3 @@ class Issue3066:
             @staticmethod
             def _bar(i):
                 """Docstring."""
-
-
-class Issue11160:
-    """https://github.com/pylint-dev/pylint/issues/11160"""
-
-    _attr = None
-
-    def access_via_self_class(self):
-        """self.__class__ is equivalent to type(self) and should be accepted."""
-        if self.__class__._attr is None:
-            return self.__class__._attr
-        return None
-
-    def access_via_other_object_class(self, other):
-        """Accessing a protected member through another object's class warns."""
-        return other.__class__._attr  # [protected-access]

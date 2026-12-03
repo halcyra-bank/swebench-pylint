@@ -6,7 +6,6 @@ import functools
 import functools as aliased_functools
 from functools import lru_cache
 from functools import lru_cache as aliased_cache
-from enum import Enum
 
 
 @lru_cache
@@ -45,11 +44,6 @@ class MyClassWithMethods:
     def my_func(self, param):
         return param + 1
 
-    maxsizeKwarg = {"maxsize": None}
-    @lru_cache(**maxsizeKwarg)  # [method-cache-max-size-none]
-    def my_func(self, param):
-        return param + 1
-
 
 class MyClassWithMethodsAndMaxSize:
     @lru_cache(maxsize=1)
@@ -84,17 +78,3 @@ class MyClassWithMethodsAndMaxSize:
 @lru_cache(maxsize=None)
 def my_func(param):
     return param + 1
-
-
-class Class(Enum):
-    A = 1
-
-    @lru_cache(maxsize=None)
-    def func(self) -> None:
-        pass
-
-
-class MyClassWithAsyncMethods:
-    @lru_cache(maxsize=None)  # [method-cache-max-size-none]
-    async def my_func(self, param):
-        return param + 1

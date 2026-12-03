@@ -1,9 +1,11 @@
-# pylint: disable=missing-docstring
+# pylint: disable=missing-docstring, useless-object-inheritance
 """check for methods first arguments
 """
 
+__revision__ = 0
 
-class Obj:
+
+class Obj(object):
     # C0202, classmethod
     def __new__(something):  # [bad-classmethod-argument]
         pass
@@ -31,7 +33,7 @@ class Meta(type):
         pass
 
     # C0205, metaclass classmethod
-    def class1(mcs):
+    def class1(cls):
         pass
     class1 = classmethod(class1)  # [no-classmethod-decorator]
 

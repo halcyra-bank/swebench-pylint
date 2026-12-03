@@ -1,1 +1,1 @@
-When naming type vars, only use a ``_co`` suffix when indicating covariance or ``_contra`` when indicating contravariance.
+You can help us make the doc better `by contributing <https://github.com/PyCQA/pylint/issues/5953>`_ !

@@ -13,7 +13,7 @@ Release date: 2019-02-27
   Doesn't make that much sense for ``pylint`` itself, which is why we're handling the
   exception here, rather than in ``astroid``
 
-  Closes pylint-dev/astroid#644
+  Closes PyCQA/astroid#644
 
 * Added a new command line option ``list-groups`` for listing all the check groups ``pylint`` knows about.
 
@@ -58,7 +58,7 @@ Release date: 2019-02-27
 
   Closes #2635
 
-* Fix :ref:`missing-raises-doc` false positive (W9006)
+* Fix missing-raises-doc false positive (W9006)
 
   Closes #1502
 
@@ -125,7 +125,7 @@ Release date: 2019-02-27
 
   Closes #2689
 
-* Add a new option 'check-str-concat-over-line-jumps' to check :ref:`implicit-str-concat-in-sequence`'
+* Add a new option 'check-str-concat-over-line-jumps' to check 'implicit-str-concat-in-sequence'
 
 * Fixes for the new style logging format linter.
 

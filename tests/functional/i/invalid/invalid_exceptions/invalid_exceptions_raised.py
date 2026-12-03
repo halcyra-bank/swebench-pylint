@@ -1,12 +1,16 @@
-# pylint:disable=too-few-public-methods,import-error,missing-docstring, not-callable, import-outside-toplevel
-"""test pb with exceptions and classes"""
+# pylint:disable=too-few-public-methods,import-error,missing-docstring, not-callable, useless-object-inheritance,import-outside-toplevel
+"""test pb with exceptions and old/new style classes"""
 
 
 class ValidException(Exception):
     """Valid Exception."""
 
-class NewStyleClass:
+class OldStyleClass:
     """Not an exception."""
+
+class NewStyleClass(object):
+    """Not an exception."""
+
 
 def good_case():
     """raise"""
@@ -27,9 +31,21 @@ def good_case3():
     import io
     raise io.BlockingIOError
 
+def bad_case0():
+    """raise"""
+    # +2:<3.0:[nonstandard-exception]
+    # +1:>=3.0:[raising-non-exception]
+    raise OldStyleClass('hop')
+
 def bad_case1():
     """raise"""
     raise NewStyleClass()  # [raising-non-exception]
+
+def bad_case2():
+    """raise"""
+    # +2:<3.0:[nonstandard-exception]
+    # +1:>=3.0:[raising-non-exception]
+    raise OldStyleClass('hop')
 
 def bad_case3():
     """raise"""
@@ -83,7 +99,7 @@ def reusing_same_name_picks_the_latest_raised_value():
     try:
         raise ValueError
     except exceptions as exc:  # pylint: disable=catching-non-exception
-        # https://github.com/pylint-dev/pylint/issues/1756
+        # https://github.com/PyCQA/pylint/issues/1756
         exc = Error(exc)
         if exc:
             raise exc

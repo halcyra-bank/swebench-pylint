@@ -1,7 +1,8 @@
 """Test for the confidence filter."""
+from __future__ import print_function
+# pylint: disable=useless-object-inheritance
 
-
-class Client:
+class Client(object):
     """use provider class"""
 
     def __init__(self):

@@ -8,6 +8,6 @@ def okay(**kwargs):
     print(kwargs)
 
 
-KEYWORD_ARGS = {"łol": "this would be hard to check against"}
+keyword_args = {"łol": "this would be hard to check against"}
 
-okay(**KEYWORD_ARGS)
+okay(**keyword_args)

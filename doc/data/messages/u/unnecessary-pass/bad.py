@@ -1,4 +1,3 @@
-class DataEntryError(Exception):
-    """This exception is raised when a user has provided incorrect data."""
-
+class Foo:
+    """Foo docstring."""
     pass  # [unnecessary-pass]

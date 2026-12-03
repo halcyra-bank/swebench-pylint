@@ -2,7 +2,7 @@
 
 __all__ = sorted([
     'Dummy',
-    'NonExistent',
+    'NonExistant',
     'path',
     'func',
     'inner',

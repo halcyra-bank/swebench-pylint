@@ -1,24 +1,32 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 """Checker for spelling errors in comments and docstrings."""
 
 from __future__ import annotations
 
 import re
+import sys
 import tokenize
 from re import Pattern
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING
 
 from astroid import nodes
 
 from pylint.checkers import BaseTokenChecker
 from pylint.checkers.utils import only_required_for_messages
 
+if sys.version_info >= (3, 8):
+    from typing import Literal
+else:
+    from typing_extensions import Literal
+
 if TYPE_CHECKING:
+    from pylint.lint import PyLinter
+
+try:
     import enchant
-    import enchant.errors
     from enchant.tokenize import (
         Chunker,
         EmailFilter,
@@ -27,84 +35,54 @@ if TYPE_CHECKING:
         WikiWordFilter,
         get_tokenizer,
     )
+except ImportError:
+    enchant = None
 
-    from pylint.lint import PyLinter
+    class EmailFilter:  # type: ignore[no-redef]
+        ...
 
-    PYENCHANT_AVAILABLE = True
+    class URLFilter:  # type: ignore[no-redef]
+        ...
+
+    class WikiWordFilter:  # type: ignore[no-redef]
+        ...
+
+    class Filter:  # type: ignore[no-redef]
+        def _skip(self, word: str) -> bool:
+            raise NotImplementedError
+
+    class Chunker:  # type: ignore[no-redef]
+        pass
+
+    def get_tokenizer(
+        tag: str | None = None,
+        chunkers: list[Chunker] | None = None,
+        filters: list[Filter] | None = None,
+    ):  # pylint: disable=unused-argument
+        return Filter()
+
+
+if enchant is not None:
+    br = enchant.Broker()
+    dicts = br.list_dicts()
+    dict_choices = [""] + [d[0] for d in dicts]
+    dicts = [f"{d[0]} ({d[1].name})" for d in dicts]
+    dicts = ", ".join(dicts)
+    instr = ""
 else:
-    try:
-        import enchant
-        from enchant.tokenize import (
-            Chunker,
-            EmailFilter,
-            Filter,
-            URLFilter,
-            WikiWordFilter,
-            get_tokenizer,
-        )
-
-        PYENCHANT_AVAILABLE = True
-    except ImportError:  # pragma: no cover
-        enchant = None
-        PYENCHANT_AVAILABLE = False
-
-        class EmailFilter: ...
-
-        class URLFilter: ...
-
-        class WikiWordFilter: ...
-
-        class Filter:
-            def _skip(self, word: str) -> bool:
-                raise NotImplementedError
-
-        class Chunker:
-            pass
-
-        def get_tokenizer(  # pylint: disable=unused-argument
-            tag: str | None = None,
-            chunkers: list[type[Chunker]] | None = None,
-            filters: list[type[Filter]] | None = None,
-        ) -> Filter:
-            return Filter()
+    dicts = "none"
+    dict_choices = [""]
+    instr = " To make it work, install the 'python-enchant' package."
 
 
-def _get_enchant_dicts() -> list[tuple[Any, enchant.ProviderDesc]]:
-    return enchant.Broker().list_dicts() if PYENCHANT_AVAILABLE else []
-
-
-def _get_enchant_dict_choices(
-    inner_enchant_dicts: list[tuple[Any, enchant.ProviderDesc]],
-) -> list[str]:
-    return [""] + [d[0] for d in inner_enchant_dicts]
-
-
-def _get_enchant_dict_help(
-    inner_enchant_dicts: list[tuple[Any, enchant.ProviderDesc]],
-    pyenchant_available: bool,
-) -> str:
-    if inner_enchant_dicts:
-        dict_as_str = [f"{d[0]} ({d[1].name})" for d in inner_enchant_dicts]
-        enchant_help = f"Available dictionaries: {', '.join(dict_as_str)}"
-    else:
-        enchant_help = "No available dictionaries : You need to install "
-        if not pyenchant_available:
-            enchant_help += "both the python package and "
-        enchant_help += "the system dependency for enchant to work"
-    return f"Spelling dictionary name. {enchant_help}."
-
-
-enchant_dicts = _get_enchant_dicts()
-
-
-class WordsWithDigitsFilter(Filter):  # type: ignore[misc]
+class WordsWithDigitsFilter(Filter):
     """Skips words with digits."""
 
     def _skip(self, word: str) -> bool:
         return any(char.isdigit() for char in word)
 
 
-class WordsWithUnderscores(Filter):  # type: ignore[misc]
+class WordsWithUnderscores(Filter):
     """Skips words with underscores.
 
     They are probably function parameter names.
@@ -114,7 +92,7 @@ class WordsWithUnderscores(Filter):  # type: ignore[misc]
         return "_" in word
 
 
-class RegExFilter(Filter):  # type: ignore[misc]
+class RegExFilter(Filter):
     """Parent class for filters using regular expressions.
 
     This filter skips any words the match the expression
@@ -135,7 +113,6 @@ class CamelCasedWord(RegExFilter):
 
     That is, any words that are camelCasedWords.
     """
-
     _pattern = re.compile(r"^([a-z]+(\d|[A-Z])(?:\w+)?)")
 
 
@@ -147,19 +124,16 @@ class SphinxDirectives(RegExFilter):
 
     That is, for example, :class:`BaseQuery`
     """
-
     # The final ` in the pattern is optional because enchant strips it out
     _pattern = re.compile(r"^(:([a-z]+)){1,2}:`([^`]+)(`)?")
 
 
-class ForwardSlashChunker(Chunker):  # type: ignore[misc]
+class ForwardSlashChunker(Chunker):
     """This chunker allows splitting words like 'before/after' into 'before' and
     'after'.
     """
 
-    _text: str
-
-    def next(self) -> tuple[str, int]:
+    def next(self):
         while True:
             if not self._text:
                 raise StopIteration()
@@ -171,11 +145,11 @@ class ForwardSlashChunker(Chunker):  # type: ignore[misc]
             pre_text, post_text = self._text.split("/", 1)
             self._text = post_text
             self._offset = 0
-            if not (
-                pre_text
-                and post_text
-                and pre_text[-1].isalpha()
-                and post_text[0].isalpha()
+            if (
+                not pre_text
+                or not post_text
+                or not pre_text[-1].isalpha()
+                or not post_text[0].isalpha()
             ):
                 self._text = ""
                 self._offset = 0
@@ -187,15 +161,16 @@ class ForwardSlashChunker(Chunker):  # type: ignore[misc]
             if "/" not in self._text:
                 return self._text, 0
             pre_text, post_text = self._text.split("/", 1)
-            if not (pre_text and post_text):
+            if not pre_text or not post_text:
                 break
-            if not (pre_text[-1].isalpha() and post_text[0].isalpha()):
+            if not pre_text[-1].isalpha() or not post_text[0].isalpha():
                 raise StopIteration()
             self._text = pre_text + " " + post_text
         raise StopIteration()
 
 
 CODE_FLANKED_IN_BACKTICK_REGEX = re.compile(r"(\s|^)(`{1,2})([^`]+)(\2)([^`]|$)")
+MYPY_IGNORE_DIRECTIVE_RULE_REGEX = re.compile(r"(\s|^)(type\: ignore\[[^\]]+\])(.*)")
 
 
 def _strip_code_flanked_in_backticks(line: str) -> str:
@@ -213,18 +188,37 @@ def _strip_code_flanked_in_backticks(line: str) -> str:
     )
 
 
+def _strip_mypy_ignore_directive_rule(line: str) -> str:
+    """Alter line so mypy rule name is ignored.
+
+    Pyenchant parses anything flanked by spaces as an individual token,
+    so this cannot be done at the individual filter level.
+    """
+
+    def replace_rule_name_but_leave_surrounding_characters(
+        match_obj: re.Match[str],
+    ) -> str:
+        return match_obj.group(1) + match_obj.group(3)
+
+    return MYPY_IGNORE_DIRECTIVE_RULE_REGEX.sub(
+        replace_rule_name_but_leave_surrounding_characters, line
+    )
+
+
 class SpellingChecker(BaseTokenChecker):
     """Check spelling in comments and docstrings."""
 
     name = "spelling"
     msgs = {
         "C0401": (
-            "Wrong spelling of a word '%s' in a comment:\n%s\n%s%s",
+            "Wrong spelling of a word '%s' in a comment:\n%s\n"
+            "%s\nDid you mean: '%s'?",
             "wrong-spelling-in-comment",
             "Used when a word in comment is not spelled correctly.",
         ),
         "C0402": (
-            "Wrong spelling of a word '%s' in a docstring:\n%s\n%s%s",
+            "Wrong spelling of a word '%s' in a docstring:\n%s\n"
+            "%s\nDid you mean: '%s'?",
             "wrong-spelling-in-docstring",
             "Used when a word in docstring is not spelled correctly.",
         ),
@@ -241,8 +235,9 @@ class SpellingChecker(BaseTokenChecker):
                 "default": "",
                 "type": "choice",
                 "metavar": "<dict name>",
-                "choices": _get_enchant_dict_choices(enchant_dicts),
-                "help": _get_enchant_dict_help(enchant_dicts, PYENCHANT_AVAILABLE),
+                "choices": dict_choices,
+                "help": "Spelling dictionary name. "
+                f"Available dictionaries: {dicts}.{instr}",
             },
         ),
         (
@@ -300,7 +295,7 @@ class SpellingChecker(BaseTokenChecker):
 
     def open(self) -> None:
         self.initialized = False
-        if not PYENCHANT_AVAILABLE:
+        if enchant is None:
             return
         dict_name = self.linter.config.spelling_dict
         if not dict_name:
@@ -343,7 +338,6 @@ class SpellingChecker(BaseTokenChecker):
         )
         self.initialized = True
 
-    # pylint: disable = too-many-statements
     def _check_spelling(self, msgid: str, line: str, line_num: int) -> None:
         original_line = line
         try:
@@ -365,6 +359,7 @@ class SpellingChecker(BaseTokenChecker):
             starts_with_comment = False
 
         line = _strip_code_flanked_in_backticks(line)
+        line = _strip_mypy_ignore_directive_rule(line)
 
         for word, word_start_at in self.tokenizer(line.strip()):
             word_start_at += initial_space
@@ -422,9 +417,7 @@ class SpellingChecker(BaseTokenChecker):
                     col += 1
                 indicator = (" " * col) + ("^" * len(word))
                 all_suggestion = "' or '".join(suggestions)
-                if suggestions:
-                    all_suggestion = f"\nDid you mean: ''{all_suggestion}''?"
-                args = (word, original_line, indicator, all_suggestion)
+                args = (word, original_line, indicator, f"'{all_suggestion}'")
                 self.add_message(msgid, line=line_num, args=args)
 
     def process_tokens(self, tokens: list[tokenize.TokenInfo]) -> None:
@@ -432,17 +425,13 @@ class SpellingChecker(BaseTokenChecker):
             return
 
         # Process tokens and look for comments.
-        for tok_type, token, (start_row, _), _, _ in tokens:
+        for (tok_type, token, (start_row, _), _, _) in tokens:
             if tok_type == tokenize.COMMENT:
                 if start_row == 1 and token.startswith("#!/"):
                     # Skip shebang lines
                     continue
                 if token.startswith("# pylint:"):
                     # Skip pylint enable/disable comments
-                    continue
-                if token.startswith("# type: "):
-                    # Skip python 2 type comments and mypy type ignore comments
-                    # mypy do not support additional text in type comments
                     continue
                 self._check_spelling("wrong-spelling-in-comment", token, start_row)
 
@@ -464,9 +453,10 @@ class SpellingChecker(BaseTokenChecker):
 
     def _check_docstring(
         self,
-        node: (
-            nodes.FunctionDef | nodes.AsyncFunctionDef | nodes.ClassDef | nodes.Module
-        ),
+        node: nodes.FunctionDef
+        | nodes.AsyncFunctionDef
+        | nodes.ClassDef
+        | nodes.Module,
     ) -> None:
         """Check if the node has any spelling errors."""
         if not self.initialized:

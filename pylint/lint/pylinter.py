@@ -1,6 +1,6 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 from __future__ import annotations
 
@@ -14,17 +14,13 @@ import tokenize
 import traceback
 import warnings
 from collections import defaultdict
-from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from io import TextIOWrapper
 from pathlib import Path
-from re import Pattern
-from types import ModuleType
-from typing import Any, Protocol
+from typing import Any
 
 import astroid
-import astroid.builder
-import astroid.modutils
-from astroid import nodes
+from astroid import AstroidError, nodes
 
 from pylint import checkers, exceptions, interfaces, reporters
 from pylint.checkers.base_checker import BaseChecker
@@ -35,15 +31,10 @@ from pylint.constants import (
     MSG_TYPES_STATUS,
     WarningScope,
 )
-from pylint.interfaces import HIGH, _confidence_or_undefined
+from pylint.interfaces import HIGH
 from pylint.lint.base_options import _make_linter_options
 from pylint.lint.caching import load_results, save_results
-from pylint.lint.expand_modules import (
-    _is_ignored_file,
-    _is_in_ignore_list_re,
-    discover_package_path,
-    expand_modules,
-)
+from pylint.lint.expand_modules import _is_ignored_file, expand_modules
 from pylint.lint.message_state_handler import _MessageStateHandler
 from pylint.lint.parallel import check_parallel
 from pylint.lint.report_functions import (
@@ -52,16 +43,14 @@ from pylint.lint.report_functions import (
     report_total_messages_stats,
 )
 from pylint.lint.utils import (
-    _is_env_set_and_non_empty,
-    augmented_sys_path,
+    _is_relative_to,
+    fix_import_path,
     get_fatal_error_message,
     prepare_crash_report,
 )
 from pylint.message import Message, MessageDefinition, MessageDefinitionStore
-from pylint.reporters import ReporterWarning
 from pylint.reporters.base_reporter import BaseReporter
-from pylint.reporters.progress_reporters import ProgressReporter
-from pylint.reporters.text import ColorizedTextReporter, TextReporter
+from pylint.reporters.text import TextReporter
 from pylint.reporters.ureports import nodes as report_nodes
 from pylint.typing import (
     DirectoryNamespaceDict,
@@ -74,20 +63,20 @@ from pylint.typing import (
 )
 from pylint.utils import ASTWalker, FileState, LinterStats, utils
 
+if sys.version_info >= (3, 8):
+    from typing import Protocol
+else:
+    from typing_extensions import Protocol
+
+
 MANAGER = astroid.MANAGER
-
-NO_COLOR = "NO_COLOR"
-FORCE_COLOR = "FORCE_COLOR"
-
-WARN_FORCE_COLOR_SET = "FORCE_COLOR is set; ignoring `text` at stdout"
-WARN_NO_COLOR_SET = "NO_COLOR is set; ignoring `colorized` at stdout"
-WARN_BOTH_COLOR_SET = "Both NO_COLOR and FORCE_COLOR are set! (disabling colors)"
 
 
 class GetAstProtocol(Protocol):
     def __call__(
         self, filepath: str, modname: str, data: str | None = None
-    ) -> nodes.Module: ...
+    ) -> nodes.Module:
+        ...
 
 
 def _read_stdin() -> str:
@@ -104,7 +93,7 @@ def _load_reporter_by_class(reporter_class: str) -> type[BaseReporter]:
     class_name = qname.split(".")[-1]
     klass = getattr(module, class_name)
     assert issubclass(klass, BaseReporter), f"{klass} is not a BaseReporter"
-    return klass  # type: ignore[no-any-return]
+    return klass
 
 
 # Python Linter class #########################################################
@@ -144,38 +133,26 @@ MSGS: dict[str, MessageDefinitionTuple] = {
         "raw-checker-failed",
         "Used to inform that a built-in module has not been checked "
         "using the raw checkers.",
-        {
-            "scope": WarningScope.LINE,
-            "default_enabled": False,
-        },
+        {"scope": WarningScope.LINE},
     ),
     "I0010": (
         "Unable to consider inline option %r",
         "bad-inline-option",
         "Used when an inline option is either badly formatted or can't "
         "be used inside modules.",
-        {
-            "scope": WarningScope.LINE,
-            "default_enabled": False,
-        },
+        {"scope": WarningScope.LINE},
     ),
     "I0011": (
         "Locally disabling %s (%s)",
         "locally-disabled",
         "Used when an inline option disables a message or a messages category.",
-        {
-            "scope": WarningScope.LINE,
-            "default_enabled": False,
-        },
+        {"scope": WarningScope.LINE},
     ),
     "I0013": (
         "Ignoring entire file",
         "file-ignored",
         "Used to inform that the file will not be checked",
-        {
-            "scope": WarningScope.LINE,
-            "default_enabled": False,
-        },
+        {"scope": WarningScope.LINE},
     ),
     "I0020": (
         "Suppressed %s (from line %d)",
@@ -184,20 +161,14 @@ MSGS: dict[str, MessageDefinitionTuple] = {
         "by a disable= comment in the file. This message is not "
         "generated for messages that are ignored due to configuration "
         "settings.",
-        {
-            "scope": WarningScope.LINE,
-            "default_enabled": False,
-        },
+        {"scope": WarningScope.LINE},
     ),
     "I0021": (
         "Useless suppression of %s",
         "useless-suppression",
         "Reported when a message is explicitly disabled for a line or "
         "a block of code, but never triggered.",
-        {
-            "scope": WarningScope.LINE,
-            "default_enabled": False,
-        },
+        {"scope": WarningScope.LINE},
     ),
     "I0022": (
         'Pragma "%s" is deprecated, use "%s" instead',
@@ -208,7 +179,6 @@ MSGS: dict[str, MessageDefinitionTuple] = {
         {
             "old_names": [("I0014", "deprecated-disable-all")],
             "scope": WarningScope.LINE,
-            "default_enabled": False,
         },
     ),
     "E0001": (
@@ -251,8 +221,7 @@ MSGS: dict[str, MessageDefinitionTuple] = {
     "E0014": (
         "Out-of-place setting encountered in top level configuration-section '%s' : '%s'",
         "bad-configuration-section",
-        "Used when we detect a setting in the top level of a toml configuration that"
-        " shouldn't be there.",
+        "Used when we detect a setting in the top level of a toml configuration that shouldn't be there.",
         {"scope": WarningScope.LINE},
     ),
     "E0015": (
@@ -262,59 +231,6 @@ MSGS: dict[str, MessageDefinitionTuple] = {
         {"scope": WarningScope.LINE},
     ),
 }
-
-
-def _read_color_env() -> tuple[bool, bool]:
-    """Return whether ``NO_COLOR`` and ``FORCE_COLOR`` are set and non-empty.
-
-    ``NO_COLOR`` wins when both are set.
-    """
-    no_color = _is_env_set_and_non_empty(NO_COLOR)
-    force_color = _is_env_set_and_non_empty(FORCE_COLOR)
-    if no_color and force_color:
-        warnings.warn(WARN_BOTH_COLOR_SET, ReporterWarning, stacklevel=3)
-        force_color = False
-    return no_color, force_color
-
-
-def _handle_force_color_no_color(
-    reporter: BaseReporter,
-    *,
-    no_color: bool,
-    force_color: bool,
-    explicit_format: bool = True,
-) -> BaseReporter:
-    """Swap a reporter that writes to stdout according to ``NO_COLOR`` and
-    ``FORCE_COLOR``.
-
-    Overriding an explicit ``--output-format`` warns, swapping the default
-    reporter does not: that is exactly what the variable asked for.
-
-    Rules are presented in this table:
-    +--------------+---------------+-----------------+------------------------------------------------------------+
-    | `NO_COLOR`   | `FORCE_COLOR` | `output-format` | Behavior                                                   |
-    +==============+===============+=================+============================================================+
-    | `bool: True` | `bool: True`  | colorized       | not colorized + warnings (override + inconsistent env var) |
-    | `bool: True` | `bool: True`  | /               | not colorized + warnings (inconsistent env var)            |
-    | unset        | `bool: True`  | colorized       | colorized                                                  |
-    | unset        | `bool: True`  | text            | colorized + warnings (override)                            |
-    | unset        | `bool: True`  | /               | colorized                                                  |
-    | `bool: True` | unset         | colorized       | not colorized + warnings (override)                        |
-    | `bool: True` | unset         | /               | not colorized                                              |
-    | unset        | unset         | colorized       | colorized                                                  |
-    | unset        | unset         | /               | not colorized                                              |
-    +--------------+---------------+-----------------+------------------------------------------------------------+
-    """
-    if no_color and isinstance(reporter, ColorizedTextReporter):
-        warnings.warn(WARN_NO_COLOR_SET, ReporterWarning, stacklevel=3)
-        return TextReporter()
-    # Subclasses of TextReporter (parseable, Visual Studio) keep their own format
-    # pylint: disable-next=unidiomatic-typecheck
-    if force_color and type(reporter) is TextReporter:
-        if explicit_format:
-            warnings.warn(WARN_FORCE_COLOR_SET, ReporterWarning, stacklevel=3)
-        return ColorizedTextReporter()
-    return reporter
 
 
 # pylint: disable=too-many-instance-attributes,too-many-public-methods
@@ -355,17 +271,11 @@ class PyLinter(
         options: Options = (),
         reporter: reporters.BaseReporter | reporters.MultiReporter | None = None,
         option_groups: tuple[tuple[str, str], ...] = (),
-        pylintrc: str | None = None,
+        # TODO: Deprecate passing the pylintrc parameter
+        pylintrc: str | None = None,  # pylint: disable=unused-argument
     ) -> None:
         _ArgumentsManager.__init__(self, prog="pylint")
         _MessageStateHandler.__init__(self, self)
-
-        if pylintrc is not None:
-            warnings.warn(
-                "The pylintrc argument will be removed in pylint 5.0.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
 
         # Some stuff has to be done before initialization of other ancestors...
         # messages store / checkers / reporter / astroid manager
@@ -376,28 +286,27 @@ class PyLinter(
             self.set_reporter(reporter)
         else:
             self.set_reporter(TextReporter())
-        self._color_env: tuple[bool, bool] = (False, False)
-        """``NO_COLOR`` and ``FORCE_COLOR`` for the stdout reporter, set by ``Run``."""
         self._reporters: dict[str, type[reporters.BaseReporter]] = {}
         """Dictionary of possible but non-initialized reporters."""
 
         # Attributes for checkers and plugins
-        self._checkers: defaultdict[str, list[checkers.BaseChecker]] = (
-            collections.defaultdict(list)
-        )
+        self._checkers: defaultdict[
+            str, list[checkers.BaseChecker]
+        ] = collections.defaultdict(list)
         """Dictionary of registered and initialized checkers."""
-        self._dynamic_plugins: dict[str, ModuleType | ModuleNotFoundError | bool] = {}
+        self._dynamic_plugins: set[str] = set()
         """Set of loaded plugin names."""
-        self._registered_checkers: set[tuple[str, checkers.BaseChecker, int]] = set()
-        """Set of tuples with loaded checker name, reference to checker
-        and checker object id.
-        """
-        self._registered_dynamic_plugin_checkers: set[
-            tuple[str, checkers.BaseChecker, int]
-        ] = set()
-        """Set of tuples with loaded dynamic plugin checker name, reference to
-        checker and checker object id.
-        """
+
+        # Attributes related to registering messages and their handling
+        self.msgs_store = MessageDefinitionStore()
+        self.msg_status = 0
+        self._by_id_managed_msgs: list[ManagedMessage] = []
+
+        # Attributes related to visiting files
+        self.file_state = FileState("", self.msgs_store, is_base_filestate=True)
+        self.current_name: str | None = None
+        self.current_file: str | None = None
+        self._ignore_file = False
 
         # Attributes related to stats
         self.stats = LinterStats()
@@ -406,9 +315,9 @@ class PyLinter(
         self.options: Options = options + _make_linter_options(self)
         for opt_group in option_groups:
             self.option_groups_descs[opt_group[0]] = opt_group[1]
-        self._option_groups: tuple[tuple[str, str], ...] = (
-            *option_groups,
-            *PyLinter.option_groups_descs.items(),
+        self._option_groups: tuple[tuple[str, str], ...] = option_groups + (
+            ("Messages control", "Options controlling analysis messages"),
+            ("Reports", "Options related to output formatting and reporting"),
         )
         self.fail_on_symbols: list[str] = []
         """List of message symbols on which pylint should fail, set by --fail-on."""
@@ -426,52 +335,40 @@ class PyLinter(
             ),
             ("RP0003", "Messages", report_messages_stats),
         )
-
-        # Attributes related to registering messages and their handling
-        self.msgs_store = MessageDefinitionStore(self.config.py_version)
-        self.msg_status = 0
-        self._by_id_managed_msgs: list[ManagedMessage] = []
-        self._freeze_register_msgs = False
-
-        # Attributes related to visiting files
-        self.file_state = FileState("", self.msgs_store, is_base_filestate=True)
-        self.current_name: str = ""
-        self.current_file: str | None = None
-        self._ignore_file = False
-        self._ignore_paths: list[Pattern[str]] = []
-        self.verbose = False
-
         self.register_checker(self)
+
+    @property
+    def option_groups(self) -> tuple[tuple[str, str], ...]:
+        # TODO: 3.0: Remove deprecated attribute
+        warnings.warn(
+            "The option_groups attribute has been deprecated and will be removed in pylint 3.0",
+            DeprecationWarning,
+        )
+        return self._option_groups
+
+    @option_groups.setter
+    def option_groups(self, value: tuple[tuple[str, str], ...]) -> None:
+        warnings.warn(
+            "The option_groups attribute has been deprecated and will be removed in pylint 3.0",
+            DeprecationWarning,
+        )
+        self._option_groups = value
 
     def load_default_plugins(self) -> None:
         checkers.initialize(self)
         reporters.initialize(self)
 
-    def load_plugin_modules(self, modnames: Iterable[str], force: bool = False) -> None:
-        """Check a list of pylint plugins modules, load and register them.
-
-        If a module cannot be loaded, never try to load it again and instead
-        store the error message for later use in ``load_plugin_configuration``
-        below.
-
-        If `force` is True (useful when multiprocessing), then the plugin is
-        reloaded regardless if an entry exists in self._dynamic_plugins.
-        """
+    def load_plugin_modules(self, modnames: list[str]) -> None:
+        """Check a list pylint plugins modules, load and register them."""
         for modname in modnames:
-            if modname in self._dynamic_plugins and not force:
+            if modname in self._dynamic_plugins:
                 continue
-            already_registered = self._registered_checkers.copy()
+            self._dynamic_plugins.add(modname)
             try:
                 module = astroid.modutils.load_module_from_name(modname)
                 module.register(self)
-                self._dynamic_plugins[modname] = module
-            except ModuleNotFoundError as mnf_e:
-                self._dynamic_plugins[modname] = mnf_e
-            finally:
-                # Also track checkers registered before ``register`` failed
-                self._registered_dynamic_plugin_checkers |= (
-                    self._registered_checkers - already_registered
-                )
+            except ModuleNotFoundError:
+                pass
 
     def load_plugin_configuration(self) -> None:
         """Call the configuration hook for plugins.
@@ -479,33 +376,14 @@ class PyLinter(
         This walks through the list of plugins, grabs the "load_configuration"
         hook, if exposed, and calls it to allow plugins to configure specific
         settings.
-
-        The result of attempting to load the plugin of the given name
-        is stored in the dynamic plugins dictionary in ``load_plugin_modules`` above.
-
-        ..note::
-            This function previously always tried to load modules again, which
-            led to some confusion and silent failure conditions as described
-            in GitHub issue #7264. Making it use the stored result is more efficient, and
-            means that we avoid the ``init-hook`` problems from before.
         """
-        for modname, module_or_error in self._dynamic_plugins.items():
-            if isinstance(module_or_error, ModuleNotFoundError):
-                self.add_message(
-                    "bad-plugin-value", args=(modname, module_or_error), line=0
-                )
-            elif isinstance(module_or_error, ModuleType) and hasattr(
-                module_or_error, "load_configuration"
-            ):
-                module_or_error.load_configuration(self)
-
-        # We re-set all the dictionary values to True here to make sure the dict
-        # is pickle-able. This is only a problem in multiprocessing/parallel mode.
-        # (e.g. invoking pylint -j 2)
-        self._dynamic_plugins = {
-            modname: not isinstance(val, ModuleNotFoundError)
-            for modname, val in self._dynamic_plugins.items()
-        }
+        for modname in self._dynamic_plugins:
+            try:
+                module = astroid.modutils.load_module_from_name(modname)
+                if hasattr(module, "load_configuration"):
+                    module.load_configuration(self)
+            except ModuleNotFoundError as e:
+                self.add_message("bad-plugin-value", args=(modname, e), line=0)
 
     def _load_reporters(self, reporter_names: str) -> None:
         """Load the reporters if they are available on _reporters."""
@@ -513,24 +391,18 @@ class PyLinter(
             return
         sub_reporters = []
         output_files = []
-        no_color, force_color = self._color_env
         with contextlib.ExitStack() as stack:
             for reporter_name in reporter_names.split(","):
                 reporter_name, *reporter_output = reporter_name.split(":", 1)
 
                 reporter = self._load_reporter_by_name(reporter_name)
+                sub_reporters.append(reporter)
                 if reporter_output:
                     output_file = stack.enter_context(
                         open(reporter_output[0], "w", encoding="utf-8")
                     )
                     reporter.out = output_file
                     output_files.append(output_file)
-                else:
-                    # Only the reporter writing to stdout follows the environment
-                    reporter = _handle_force_color_no_color(
-                        reporter, no_color=no_color, force_color=force_color
-                    )
-                sub_reporters.append(reporter)
 
             # Extend the lifetime of all opened output files
             close_output_files = stack.pop_all().close
@@ -554,8 +426,8 @@ class PyLinter(
             reporter_class = _load_reporter_by_class(reporter_name)
         except (ImportError, AttributeError, AssertionError) as e:
             raise exceptions.InvalidReporterError(name) from e
-
-        return reporter_class()
+        else:
+            return reporter_class()
 
     def set_reporter(
         self, reporter: reporters.BaseReporter | reporters.MultiReporter
@@ -585,31 +457,13 @@ class PyLinter(
     def register_checker(self, checker: checkers.BaseChecker) -> None:
         """This method auto registers the checker."""
         self._checkers[checker.name].append(checker)
-        self._registered_checkers.add((checker.name, checker, id(checker)))
         for r_id, r_title, r_cb in checker.reports:
             self.register_report(r_id, r_title, r_cb, checker)
-        if not self._freeze_register_msgs and hasattr(checker, "msgs"):
+        if hasattr(checker, "msgs"):
             self.msgs_store.register_messages_from_checker(checker)
-            for message in checker.messages:
-                if not message.default_enabled:
-                    self.disable(message.msgid)
         # Register the checker, but disable all of its messages.
-        if not (self._freeze_register_msgs or getattr(checker, "enabled", True)):
+        if not getattr(checker, "enabled", True):
             self.disable(checker.name)
-
-    def _deregister_checkers(
-        self, checker_collection: Collection[tuple[str, checkers.BaseChecker, int]]
-    ) -> None:
-        """De-registered a collection of checkers with its reports.
-
-        Leave messages in place as re-registering them is a no-op.
-        """
-        for entry in list(checker_collection):
-            checker_name, checker, _ = entry
-            self._checkers[checker_name].remove(checker)
-            if checker.reports:
-                self.deregister_reports(checker)
-            self._registered_dynamic_plugin_checkers.discard(entry)
 
     def enable_fail_on_messages(self) -> None:
         """Enable 'fail on' msgs.
@@ -643,16 +497,7 @@ class PyLinter(
                         self.fail_on_symbols.append(msg.symbol)
 
     def any_fail_on_issues(self) -> bool:
-        return any(x in self.fail_on_symbols for x in self.stats.by_msg)
-
-    def pass_fail_on_config_to_color_reporter(self) -> None:
-        """Pass fail_on symbol configuration to colorized text reporter."""
-        if isinstance(self.reporter, ColorizedTextReporter):
-            self.reporter.set_fail_on_symbols(self.fail_on_symbols)
-        elif isinstance(self.reporter, reporters.MultiReporter):
-            for reporter in self.reporter._sub_reporters:
-                if isinstance(reporter, ColorizedTextReporter):
-                    reporter.set_fail_on_symbols(self.fail_on_symbols)
+        return any(x in self.fail_on_symbols for x in self.stats.by_msg.keys())
 
     def disable_reporters(self) -> None:
         """Disable all reporters."""
@@ -698,10 +543,7 @@ class PyLinter(
         needed_checkers: list[BaseChecker] = [self]
         for checker in self.get_checkers()[1:]:
             messages = {msg for msg in checker.msgs if self.is_message_enabled(msg)}
-            if messages or (
-                not checker.msgs
-                and any(self.report_is_enabled(r[0]) for r in checker.reports)
-            ):
+            if messages or any(self.report_is_enabled(r[0]) for r in checker.reports):
                 needed_checkers.append(checker)
         return needed_checkers
 
@@ -710,8 +552,8 @@ class PyLinter(
     def should_analyze_file(modname: str, path: str, is_argument: bool = False) -> bool:
         """Returns whether a module should be checked.
 
-        This implementation returns True for all python source files (.py and .pyi),
-        indicating that all files should be linted.
+        This implementation returns True for all python source file, indicating
+        that all files should be linted.
 
         Subclasses may override this method to indicate that modules satisfying
         certain conditions should not be linted.
@@ -725,7 +567,7 @@ class PyLinter(
         """
         if is_argument:
             return True
-        return path.endswith((".py", ".pyi"))
+        return path.endswith(".py")
 
     # pylint: enable=unused-argument
 
@@ -734,11 +576,10 @@ class PyLinter(
 
         This method is called before any linting is done.
         """
-        self._ignore_paths = self.config.ignore_paths
         # initialize msgs_state now that all messages have been registered into
         # the store
         for msg in self.msgs_store.messages:
-            if not msg.may_be_emitted(self.config.py_version):
+            if not msg.may_be_emitted():
                 self._msgs_state[msg.msgid] = False
 
     def _discover_files(self, files_or_modules: Sequence[str]) -> Iterator[str]:
@@ -746,64 +587,50 @@ class PyLinter(
 
         Returns iterator of paths to discovered modules and packages.
         """
-
-        def is_ignored_name(name: str) -> bool:
-            # os.walk already gives base names, unlike _is_ignored_file we do
-            # not need to resolve the absolute path to get one.
-            return name in self.config.ignore or _is_in_ignore_list_re(
-                name, self.config.ignore_patterns
-            )
-
         for something in files_or_modules:
             if os.path.isdir(something) and not os.path.isfile(
                 os.path.join(something, "__init__.py")
             ):
-                if _is_ignored_file(
-                    something,
-                    self.config.ignore,
-                    self.config.ignore_patterns,
-                    self.config.ignore_paths,
-                ):
-                    continue
-                for root, dirnames, files in os.walk(something, topdown=True):
-                    # Prune ignored directories in place, so that os.walk does
-                    # not descend into them. ignore-paths needs the full path.
-                    dirnames[:] = [
-                        dirname
-                        for dirname in dirnames
-                        if not is_ignored_name(dirname)
-                        and not _is_in_ignore_list_re(
-                            os.path.normpath(os.path.join(root, dirname)),
-                            self.config.ignore_paths,
-                        )
-                    ]
+                skip_subtrees: list[str] = []
+                for root, _, files in os.walk(something):
+                    if any(root.startswith(s) for s in skip_subtrees):
+                        # Skip subtree of already discovered package.
+                        continue
 
-                    # os.walk yields entries in the order of the file system,
-                    # sort them so that files are discovered in the same order
-                    # everywhere.
-                    dirnames.sort()
+                    if _is_ignored_file(
+                        root,
+                        self.config.ignore,
+                        self.config.ignore_patterns,
+                        self.config.ignore_paths,
+                    ):
+                        skip_subtrees.append(root)
+                        continue
 
                     if "__init__.py" in files:
-                        # The package is expanded as a whole later on, do not
-                        # descend into it.
-                        dirnames.clear()
+                        skip_subtrees.append(root)
                         yield root
                     else:
                         yield from (
                             os.path.join(root, file)
-                            for file in sorted(files)
-                            if file.endswith((".py", ".pyi"))
-                            and not is_ignored_name(file)
+                            for file in files
+                            if file.endswith(".py")
                         )
             else:
                 yield something
 
-    def check(self, files_or_modules: Sequence[str]) -> None:
+    def check(self, files_or_modules: Sequence[str] | str) -> None:
         """Main checking entry: check a list of files or modules from their name.
 
         files_or_modules is either a string or list of strings presenting modules to check.
         """
         self.initialize()
+        if not isinstance(files_or_modules, (list, tuple)):
+            # TODO: 3.0: Remove deprecated typing and update docstring
+            warnings.warn(
+                "In pylint 3.0, the checkers check function will only accept sequence of string",
+                DeprecationWarning,
+            )
+            files_or_modules = (files_or_modules,)  # type: ignore[assignment]
         if self.config.recursive:
             files_or_modules = tuple(self._discover_files(files_or_modules))
         if self.config.from_stdin:
@@ -812,77 +639,34 @@ class PyLinter(
                     "Missing filename required for --from-stdin"
                 )
 
-        extra_packages_paths = list(
-            dict.fromkeys(
-                [
-                    discover_package_path(file_or_module, self.config.source_roots)
-                    for file_or_module in files_or_modules
-                ]
-            ).keys()
-        )
-
-        # 1) Gather all FileItems
-        if self.config.from_stdin:
-            fileitems = self._get_file_descr_from_stdin(files_or_modules[0])
-            data: str | None = _read_stdin()
+            filepath = files_or_modules[0]
+            with fix_import_path(files_or_modules):
+                self._check_files(
+                    functools.partial(self.get_ast, data=_read_stdin()),
+                    [self._get_file_descr_from_stdin(filepath)],
+                )
+        elif self.config.jobs == 1:
+            with fix_import_path(files_or_modules):
+                self._check_files(
+                    self.get_ast, self._iterate_file_descrs(files_or_modules)
+                )
         else:
-            fileitems = self._iterate_file_descrs(
-                files_or_modules,
-                extra_packages_paths=extra_packages_paths,
-            )
-            data = None
-
-        # TODO: Move the parallel invocation into step 3 of the checking process
-        # 2) Lint in parallel if requested
-        if not self.config.from_stdin and self.config.jobs > 1:
             original_sys_path = sys.path[:]
-            check_parallel(self, self.config.jobs, fileitems, extra_packages_paths)
+            check_parallel(
+                self,
+                self.config.jobs,
+                self._iterate_file_descrs(files_or_modules),
+                files_or_modules,  # this argument patches sys.path
+            )
             sys.path = original_sys_path
-            return
 
-        # 3) Sequential path: run the AST and linting pipeline.
-        reporter = ProgressReporter(self.verbose)
-
-        # The context manager also opens all checkers and sets up the PyLinter class.
-        with augmented_sys_path(extra_packages_paths):
-            with self._astroid_module_checker() as check_astroid_module:
-                # Get the AST for each FileItem.
-                ast_per_fileitem = self._get_asts(fileitems, data, reporter)
-
-                # Lint each AST.
-                self._lint_files(ast_per_fileitem, check_astroid_module, reporter)
-
-    def _get_asts(
-        self,
-        fileitems: Iterator[FileItem],
-        data: str | None,
-        progress_reporter: ProgressReporter,
-    ) -> dict[FileItem, nodes.Module | None]:
-        """Get the AST for all given FileItems."""
-        ast_per_fileitem: dict[FileItem, nodes.Module | None] = {}
-
-        progress_reporter.start_get_asts()
-
-        for fileitem in fileitems:
-            progress_reporter.get_ast_for_file(fileitem.filepath)
-            self.set_current_module(fileitem.name, fileitem.filepath)
-
-            try:
-                ast_per_fileitem[fileitem] = self.get_ast(
-                    fileitem.filepath, fileitem.name, data
-                )
-            except astroid.AstroidBuildingError as ex:
-                template_path = prepare_crash_report(
-                    ex, fileitem.filepath, self.crash_file_path
-                )
-                msg = get_fatal_error_message(fileitem.filepath, template_path)
-                self.add_message(
-                    "astroid-error",
-                    args=(fileitem.filepath, msg),
-                    confidence=HIGH,
-                )
-
-        return ast_per_fileitem
+    def check_single_file(self, name: str, filepath: str, modname: str) -> None:
+        warnings.warn(
+            "In pylint 3.0, the checkers check_single_file function will be removed. "
+            "Use check_single_file_item instead.",
+            DeprecationWarning,
+        )
+        self.check_single_file_item(FileItem(name, filepath, modname))
 
     def check_single_file_item(self, file: FileItem) -> None:
         """Check single file item.
@@ -894,66 +678,27 @@ class PyLinter(
         with self._astroid_module_checker() as check_astroid_module:
             self._check_file(self.get_ast, check_astroid_module, file)
 
-    def _lint_files(
+    def _check_files(
         self,
-        ast_mapping: dict[FileItem, nodes.Module | None],
-        check_astroid_module: Callable[[nodes.Module], bool | None],
-        progress_reporter: ProgressReporter,
+        get_ast: GetAstProtocol,
+        file_descrs: Iterable[FileItem],
     ) -> None:
-        """Lint all AST modules from a mapping.."""
-        progress_reporter.start_linting()
-        for fileitem, module in ast_mapping.items():
-            progress_reporter.lint_file(fileitem.filepath)
-            if module is None:
-                continue
-            try:
-                self._lint_file(fileitem, module, check_astroid_module)
-                self.stats.modules_names.add(fileitem.filepath)
-            except Exception as ex:  # pylint: disable=broad-except
-                template_path = prepare_crash_report(
-                    ex, fileitem.filepath, self.crash_file_path
-                )
-                msg = get_fatal_error_message(fileitem.filepath, template_path)
-                if isinstance(ex, astroid.AstroidError):
-                    self.add_message(
-                        "astroid-error", args=(fileitem.filepath, msg), confidence=HIGH
+        """Check all files from file_descrs."""
+        with self._astroid_module_checker() as check_astroid_module:
+            for file in file_descrs:
+                try:
+                    self._check_file(get_ast, check_astroid_module, file)
+                except Exception as ex:  # pylint: disable=broad-except
+                    template_path = prepare_crash_report(
+                        ex, file.filepath, self.crash_file_path
                     )
-                else:
-                    self.add_message("fatal", args=msg, confidence=HIGH)
-
-    def _lint_file(
-        self,
-        file: FileItem,
-        module: nodes.Module,
-        check_astroid_module: Callable[[nodes.Module], bool | None],
-    ) -> None:
-        """Lint a file using the passed utility function check_astroid_module).
-
-        :param FileItem file: data about the file
-        :param nodes.Module module: the ast module to lint
-        :param Callable check_astroid_module: callable checking an AST taking the following
-               arguments
-        - ast: AST of the module
-        :raises AstroidError: for any failures stemming from astroid
-        """
-        self.set_current_module(file.name, file.filepath)
-        self._ignore_file = False
-        self.file_state = FileState(file.modpath, self.msgs_store, module)
-        # fix the current file (if the source file was not available or
-        # if it's actually a c extension)
-        self.current_file = module.file
-
-        try:
-            check_astroid_module(module)
-        except Exception as e:
-            raise astroid.AstroidError from e
-
-        # warn about spurious inline messages handling
-        spurious_messages = self.file_state.iter_spurious_suppression_messages(
-            self.msgs_store
-        )
-        for msgid, line, args in spurious_messages:
-            self.add_message(msgid, line, None, args)
+                    msg = get_fatal_error_message(file.filepath, template_path)
+                    if isinstance(ex, AstroidError):
+                        self.add_message(
+                            "astroid-error", args=(file.filepath, msg), confidence=HIGH
+                        )
+                    else:
+                        self.add_message("fatal", args=msg, confidence=HIGH)
 
     def _check_file(
         self,
@@ -964,12 +709,10 @@ class PyLinter(
         """Check a file using the passed utility functions (get_ast and
         check_astroid_module).
 
-        :param callable get_ast: callable returning AST from defined file taking the
-                                 following arguments
+        :param callable get_ast: callable returning AST from defined file taking the following arguments
         - filepath: path to the file to check
         - name: Python module name
-        :param callable check_astroid_module: callable checking an AST taking the following
-               arguments
+        :param callable check_astroid_module: callable checking an AST taking the following arguments
         - ast: AST of the module
         :param FileItem file: data about the file
         :raises AstroidError: for any failures stemming from astroid
@@ -997,22 +740,14 @@ class PyLinter(
         for msgid, line, args in spurious_messages:
             self.add_message(msgid, line, None, args)
 
-    def _get_file_descr_from_stdin(self, filepath: str) -> Iterator[FileItem]:
+    @staticmethod
+    def _get_file_descr_from_stdin(filepath: str) -> FileItem:
         """Return file description (tuple of module name, file path, base name) from
         given file path.
 
         This method is used for creating suitable file description for _check_files when the
         source is standard input.
         """
-        if _is_ignored_file(
-            filepath,
-            self.config.ignore,
-            self.config.ignore_patterns,
-            self.config.ignore_paths,
-        ):
-            self.stats.skipped += 1
-            return
-
         try:
             # Note that this function does not really perform an
             # __import__ but may raise an ImportError exception, which
@@ -1021,33 +756,25 @@ class PyLinter(
         except ImportError:
             modname = os.path.splitext(os.path.basename(filepath))[0]
 
-        yield FileItem(modname, filepath, filepath)
+        return FileItem(modname, filepath, filepath)
 
     def _iterate_file_descrs(
-        self, files_or_modules: Sequence[str], extra_packages_paths: Sequence[str] = ()
+        self, files_or_modules: Sequence[str]
     ) -> Iterator[FileItem]:
         """Return generator yielding file descriptions (tuples of module name, file
         path, base name).
 
         The returned generator yield one item for each Python module that should be linted.
         """
-        with augmented_sys_path(extra_packages_paths):
-            expanded_files = self._expand_files(files_or_modules)
-
-        for descr in expanded_files.values():
+        for descr in self._expand_files(files_or_modules):
             name, filepath, is_arg = descr["name"], descr["path"], descr["isarg"]
-            if descr["isignored"]:
-                self.stats.skipped += 1
-            elif self.should_analyze_file(name, filepath, is_argument=is_arg):
+            if self.should_analyze_file(name, filepath, is_argument=is_arg):
                 yield FileItem(name, filepath, descr["basename"])
 
-    def _expand_files(
-        self, files_or_modules: Sequence[str]
-    ) -> dict[str, ModuleDescriptionDict]:
+    def _expand_files(self, modules: Sequence[str]) -> list[ModuleDescriptionDict]:
         """Get modules and errors from a list of modules and handle errors."""
         result, errors = expand_modules(
-            files_or_modules,
-            self.config.source_roots,
+            modules,
             self.config.ignore,
             self.config.ignore_patterns,
             self._ignore_paths,
@@ -1061,13 +788,25 @@ class PyLinter(
             self.add_message(key, args=message)
         return result
 
-    def set_current_module(self, modname: str, filepath: str | None = None) -> None:
+    def set_current_module(
+        self, modname: str | None, filepath: str | None = None
+    ) -> None:
         """Set the name of the currently analyzed module and
         init statistics for it.
         """
         if not modname and filepath is None:
             return
         self.reporter.on_set_current_module(modname or "", filepath)
+        if modname is None:
+            # TODO: 3.0: Remove all modname or ""'s in this method
+            warnings.warn(
+                (
+                    "In pylint 3.0 modname should be a string so that it can be used to "
+                    "correctly set the current_name attribute of the linter instance. "
+                    "If unknown it should be initialized as an empty string."
+                ),
+                DeprecationWarning,
+            )
         self.current_name = modname
         self.current_file = filepath or modname
         self.stats.init_single_module(modname or "")
@@ -1084,7 +823,7 @@ class PyLinter(
         self, filepath: Path, namespaces: DirectoryNamespaceDict
     ) -> argparse.Namespace | None:
         for directory in namespaces:
-            if Path.is_relative_to(filepath, directory):
+            if _is_relative_to(filepath, directory):
                 namespace = self._get_namespace_for_file(
                     filepath, namespaces[directory][1]
                 )
@@ -1103,11 +842,45 @@ class PyLinter(
         walker = ASTWalker(self)
         _checkers = self.prepare_checkers()
         tokencheckers = [
-            c for c in _checkers if isinstance(c, checkers.BaseTokenChecker)
+            c
+            for c in _checkers
+            if isinstance(c, checkers.BaseTokenChecker) and c is not self
         ]
+        # TODO: 3.0: Remove deprecated for-loop
+        for c in _checkers:
+            with warnings.catch_warnings():
+                warnings.filterwarnings("ignore", category=DeprecationWarning)
+                if (
+                    interfaces.implements(c, interfaces.ITokenChecker)
+                    and c not in tokencheckers
+                    and c is not self
+                ):
+                    tokencheckers.append(c)  # type: ignore[arg-type]  # pragma: no cover
+                    warnings.warn(  # pragma: no cover
+                        "Checkers should subclass BaseTokenChecker "
+                        "instead of using the __implements__ mechanism. Use of __implements__ "
+                        "will no longer be supported in pylint 3.0",
+                        DeprecationWarning,
+                    )
         rawcheckers = [
             c for c in _checkers if isinstance(c, checkers.BaseRawFileChecker)
         ]
+        # TODO: 3.0: Remove deprecated if-statement
+        for c in _checkers:
+            with warnings.catch_warnings():
+                warnings.filterwarnings("ignore", category=DeprecationWarning)
+                if (
+                    interfaces.implements(c, interfaces.IRawChecker)
+                    and c not in rawcheckers
+                ):
+                    rawcheckers.append(c)  # type: ignore[arg-type] # pragma: no cover
+                    warnings.warn(  # pragma: no cover
+                        "Checkers should subclass BaseRawFileChecker "
+                        "instead of using the __implements__ mechanism. Use of __implements__ "
+                        "will no longer be supported in pylint 3.0",
+                        DeprecationWarning,
+                    )
+        # notify global begin
         for checker in _checkers:
             checker.open()
             walker.add_checker(checker)
@@ -1126,10 +899,10 @@ class PyLinter(
 
     def get_ast(
         self, filepath: str, modname: str, data: str | None = None
-    ) -> nodes.Module | None:
+    ) -> nodes.Module:
         """Return an ast(roid) representation of a module or a string.
 
-        :param filepath: path to checked file.
+        :param str filepath: path to checked file.
         :param str modname: The name of the module to be checked.
         :param str data: optional contents of the checked file.
         :returns: the AST
@@ -1143,12 +916,9 @@ class PyLinter(
                 data, modname, filepath
             )
         except astroid.AstroidSyntaxError as ex:
-            line = getattr(ex.error, "lineno", None)
-            if line is None:
-                line = 0
             self.add_message(
                 "syntax-error",
-                line=line,
+                line=getattr(ex.error, "lineno", 0),
                 col_offset=getattr(ex.error, "offset", None),
                 args=f"Parsing failed: '{ex.error}'",
                 confidence=HIGH,
@@ -1182,6 +952,10 @@ class PyLinter(
         retval = self._check_astroid_module(
             ast_node, walker, rawcheckers, tokencheckers
         )
+
+        # TODO: 3.0: Remove unnecessary assertion
+        assert self.current_name
+
         self.stats.by_module[self.current_name]["statement"] = (
             walker.nbstatements - before_check_statements
         )
@@ -1208,13 +982,7 @@ class PyLinter(
         try:
             tokens = utils.tokenize_module(node)
         except tokenize.TokenError as ex:
-            self.add_message(
-                "syntax-error",
-                line=ex.args[1][0],
-                col_offset=ex.args[1][1],
-                args=ex.args[0],
-                confidence=HIGH,
-            )
+            self.add_message("syntax-error", line=ex.args[1][0], args=ex.args[0])
             return None
 
         if not node.pure_python:
@@ -1236,34 +1004,41 @@ class PyLinter(
 
     def open(self) -> None:
         """Initialize counters."""
+        self.stats = LinterStats()
         MANAGER.always_load_extensions = self.config.unsafe_load_any_extension
         MANAGER.max_inferable_values = self.config.limit_inference_results
         MANAGER.extension_package_whitelist.update(self.config.extension_pkg_allow_list)
-        MANAGER.module_denylist.update(self.config.ignored_modules)
-        MANAGER.prefer_stubs = self.config.prefer_stubs
         if self.config.extension_pkg_whitelist:
             MANAGER.extension_package_whitelist.update(
                 self.config.extension_pkg_whitelist
             )
         self.stats.reset_message_count()
+        self._ignore_paths = self.linter.config.ignore_paths
 
-    def generate_reports(self, verbose: bool = False) -> float | None:
+    def generate_reports(self) -> int | None:
         """Close the whole package /module, it's time to make reports !
 
         if persistent run, pickle results for later comparison
         """
         # Display whatever messages are left on the reporter.
         self.reporter.display_messages(report_nodes.Section())
-        if not self.file_state._is_base_filestate:
+
+        # TODO: 3.0: Remove second half of if-statement
+        if (
+            not self.file_state._is_base_filestate
+            and self.file_state.base_name is not None
+        ):
             # load previous results if any
             previous_stats = load_results(self.file_state.base_name)
             self.reporter.on_close(self.stats, previous_stats)
             if self.config.reports:
-                self.reporter.display_reports(
-                    self.make_reports(self.stats, previous_stats)
-                )
+                sect = self.make_reports(self.stats, previous_stats)
+            else:
+                sect = report_nodes.Section()
 
-            score_value = self._report_evaluation(verbose)
+            if self.config.reports:
+                self.reporter.display_reports(sect)
+            score_value = self._report_evaluation()
             # save results if persistent run
             if self.config.persistent:
                 save_results(self.stats, self.file_state.base_name)
@@ -1272,11 +1047,13 @@ class PyLinter(
             score_value = None
         return score_value
 
-    def _report_evaluation(self, verbose: bool = False) -> float | None:
+    def _report_evaluation(self) -> int | None:
         """Make the global evaluation report."""
-        # check with at least a statement (usually 0 when there is a
+        # check with at least check 1 statements (usually 0 when there is a
         # syntax error preventing pylint from further processing)
-        note: float | None = None
+        note = None
+        # TODO: 3.0: Remove assertion
+        assert self.file_state.base_name is not None
         previous_stats = load_results(self.file_state.base_name)
         if self.stats.statement == 0:
             return note
@@ -1293,33 +1070,16 @@ class PyLinter(
                 "statement": self.stats.statement,
                 "info": self.stats.info,
             }
-            evaluated_note: float = eval(  # pylint: disable=eval-used
-                evaluation, {}, stats_dict
-            )
+            note = eval(evaluation, {}, stats_dict)  # pylint: disable=eval-used
         except Exception as ex:  # pylint: disable=broad-except
             msg = f"An exception occurred while rating: {ex}"
         else:
-            note = evaluated_note
-            self.stats.global_note = evaluated_note
-            msg = f"Your code has been rated at {evaluated_note:.2f}/10"
+            self.stats.global_note = note
+            msg = f"Your code has been rated at {note:.2f}/10"
             if previous_stats:
                 pnote = previous_stats.global_note
                 if pnote is not None:
-                    msg += (
-                        f" (previous run: {pnote:.2f}/10, "
-                        f"{evaluated_note - pnote:+.2f})"
-                    )
-            if evaluated_note < self.config.fail_under:
-                msg += f" -- below fail-under threshold ({self.config.fail_under})"
-
-            if verbose:
-                checked_files_count = self.stats.node_count["module"]
-                unchecked_files_count = self.stats.undocumented["module"]
-                checked_files = ", ".join(self.stats.modules_names)
-                msg += (
-                    f"\nChecked {checked_files_count} files/modules ({checked_files}),"
-                    f" skipped {unchecked_files_count} files/modules"
-                )
+                    msg += f" (previous run: {pnote:.2f}/10, {note - pnote:+.2f})"
 
         if self.config.score:
             sect = report_nodes.EvaluationSection(msg)
@@ -1332,7 +1092,7 @@ class PyLinter(
         line: int | None,
         node: nodes.NodeNG | None,
         args: Any | None,
-        confidence: interfaces.Confidence,
+        confidence: interfaces.Confidence | None,
         col_offset: int | None,
         end_lineno: int | None,
         end_col_offset: int | None,
@@ -1345,31 +1105,26 @@ class PyLinter(
         # Look up "location" data of node if not yet supplied
         if node:
             if node.position:
-                if line is None:
+                if not line:
                     line = node.position.lineno
-                if col_offset is None:
+                if not col_offset:
                     col_offset = node.position.col_offset
-                if end_lineno is None:
+                if not end_lineno:
                     end_lineno = node.position.end_lineno
-                if end_col_offset is None:
+                if not end_col_offset:
                     end_col_offset = node.position.end_col_offset
             else:
-                if line is None:
+                if not line:
                     line = node.fromlineno
-                if col_offset is None:
+                if not col_offset:
                     col_offset = node.col_offset
-                if end_lineno is None:
+                if not end_lineno:
                     end_lineno = node.end_lineno
-                if end_col_offset is None:
+                if not end_col_offset:
                     end_col_offset = node.end_col_offset
 
         # should this message be displayed
-        # This is ``is_message_enabled`` without resolving the msgid again: the
-        # msgid of a message definition is always its only active msgid.
-        if (
-            confidence.name not in self.config.confidence
-            or not self._is_one_message_enabled(message_definition.msgid, line)
-        ):
+        if not self.is_message_enabled(message_definition.msgid, line, confidence):
             self.file_state.handle_ignored_message(
                 self._get_message_state_scope(
                     message_definition.msgid, line, confidence
@@ -1383,7 +1138,11 @@ class PyLinter(
         msg_cat = MSG_TYPES[message_definition.msgid[0]]
         self.msg_status |= MSG_TYPES_STATUS[message_definition.msgid[0]]
         self.stats.increase_single_message_count(msg_cat, 1)
-        self.stats.increase_single_module_message_count(self.current_name, msg_cat, 1)
+        self.stats.increase_single_module_message_count(
+            self.current_name,  # type: ignore[arg-type] # Should be removable after https://github.com/PyCQA/pylint/pull/5580
+            msg_cat,
+            1,
+        )
         try:
             self.stats.by_msg[message_definition.symbol] += 1
         except KeyError:
@@ -1429,7 +1188,7 @@ class PyLinter(
         line: int | None = None,
         node: nodes.NodeNG | None = None,
         args: Any | None = None,
-        confidence: interfaces.Confidence | None = interfaces.UNDEFINED,
+        confidence: interfaces.Confidence | None = None,
         col_offset: int | None = None,
         end_lineno: int | None = None,
         end_col_offset: int | None = None,
@@ -1442,7 +1201,8 @@ class PyLinter(
         provide line if the line number is different), raw and token checkers
         must provide the line argument.
         """
-        confidence = _confidence_or_undefined(confidence, stacklevel=2)
+        if confidence is None:
+            confidence = interfaces.UNDEFINED
         message_definitions = self.msgs_store.get_message_definitions(msgid)
         for message_definition in message_definitions:
             self._add_one_message(
@@ -1470,7 +1230,6 @@ class PyLinter(
         This creates false positives for useless-suppression.
         This function avoids this by adding those message to the ignored msgs attribute
         """
-        confidence = _confidence_or_undefined(confidence, stacklevel=2)
         message_definitions = self.msgs_store.get_message_definitions(msgid)
         for message_definition in message_definitions:
             message_definition.check_message_definition(line, node)

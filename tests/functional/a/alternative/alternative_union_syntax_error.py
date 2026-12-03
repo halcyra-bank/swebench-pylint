@@ -1,18 +1,10 @@
-"""Test PEP 604 - Alternative Union syntax with postponed evaluation of
-annotations enabled.
+"""Test PEP 604 - Alternative Union syntax
+without postponed evaluation of annotations.
 
 For Python 3.7 - 3.9: Everything should fail.
 Testing only 3.8/3.9 to support TypedDict.
 """
-
-# pylint: disable=missing-function-docstring,unused-argument,invalid-name,missing-class-docstring
-# pylint: disable=inherit-non-class,too-few-public-methods,line-too-long,unnecessary-direct-lambda-call
-# pylint: disable=unnecessary-lambda-assignment
-
-# Disabled because of a bug with pypy 3.8 see
-# https://github.com/pylint-dev/pylint/pull/7918#issuecomment-1352737369
-# pylint: disable=multiple-statements
-
+# pylint: disable=missing-function-docstring,unused-argument,invalid-name,missing-class-docstring,inherit-non-class,too-few-public-methods,line-too-long,unnecessary-direct-lambda-call,unnecessary-lambda-assignment
 import dataclasses
 import typing
 from dataclasses import dataclass
@@ -23,7 +15,7 @@ Alias = str | typing.List[int]  # [unsupported-binary-operation]
 lst = [typing.Dict[str, int] | None,]  # [unsupported-binary-operation]
 
 var1: typing.Dict[str, int | None]  # [unsupported-binary-operation]
-# var2: int | str | None  # false-negative: unsupported-binary-operation, unsupported-binary-operation
+var2: int | str | None  # [unsupported-binary-operation, unsupported-binary-operation]
 var3: int | typing.List[str | int]  # [unsupported-binary-operation]
 var4: typing.Dict[typing.Tuple[int, int] | int, None]  # [unsupported-binary-operation]
 

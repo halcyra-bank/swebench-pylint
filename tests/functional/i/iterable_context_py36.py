@@ -1,4 +1,4 @@
-# pylint: disable=missing-docstring,too-few-public-methods,unused-variable,unnecessary-comprehension,use-yield-from
+# pylint: disable=missing-docstring,too-few-public-methods,unused-variable,unnecessary-comprehension
 import asyncio
 
 class AIter:

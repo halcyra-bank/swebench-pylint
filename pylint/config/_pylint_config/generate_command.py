@@ -1,11 +1,13 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 """Everything related to the 'pylint-config generate' command."""
 
+
 from __future__ import annotations
 
+import warnings
 from io import StringIO
 from typing import TYPE_CHECKING
 
@@ -20,15 +22,16 @@ def generate_interactive_config(linter: PyLinter) -> None:
     print("Starting interactive pylint configuration generation")
 
     format_type = utils.get_and_validate_format()
-    minimal = format_type == "toml" and utils.get_minimal_setting()
     to_file, output_file_name = utils.get_and_validate_output_file()
 
     if format_type == "toml":
-        config_string = linter._generate_config_file(minimal=minimal)
+        config_string = linter._generate_config_file()
     else:
         output_stream = StringIO()
-        linter._generate_config(stream=output_stream, skipsections=("Commands",))
-        config_string = output_stream.getvalue()
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", category=DeprecationWarning)
+            linter.generate_config(stream=output_stream, skipsections=("Commands",))
+            config_string = output_stream.getvalue()
 
     if to_file:
         with open(output_file_name, "w", encoding="utf-8") as f:

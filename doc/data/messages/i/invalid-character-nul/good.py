@@ -1,1 +1,1 @@
-STRING = "Valid nul terminator: \x00"
+# This is a placeholder for correct code for this message.

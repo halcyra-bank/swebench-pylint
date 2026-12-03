@@ -1,8 +1,9 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 """Test for the 'pylint-config' utils."""
+
 
 import pytest
 from pytest import CaptureFixture, MonkeyPatch
@@ -21,7 +22,9 @@ def test_retrying_user_input_validation(
     with pytest.raises(SystemExit):
         get_and_validate_format()
     captured = capsys.readouterr()
-    assert captured.out == """Answer should be one of i, ini, t, toml.
+    assert (
+        captured.out
+        == """Answer should be one of i, ini, t, toml.
 Type 'exit()' if you want to exit the program.
 Answer should be one of i, ini, t, toml.
 Type 'exit()' if you want to exit the program.
@@ -29,3 +32,4 @@ Answer should be one of i, ini, t, toml.
 Type 'exit()' if you want to exit the program.
 Stopping 'pylint-config'.
 """
+    )

@@ -1,5 +1,7 @@
-# pylint: disable=too-few-public-methods
+# pylint: disable=too-few-public-methods, useless-object-inheritance
 """test attribute access on metaclass"""
+
+from __future__ import print_function
 
 
 class Meta(type):
@@ -10,7 +12,7 @@ class Meta(type):
         delattr(cls, '_meta_args')
 
 
-class Test:
+class Test(object):
     """metaclassed class"""
     __metaclass__ = Meta
     _meta_args = ('foo', 'bar')

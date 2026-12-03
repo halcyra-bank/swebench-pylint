@@ -1,8 +1,8 @@
-# pylint:disable=too-few-public-methods
+# pylint:disable=too-few-public-methods, useless-object-inheritance
 """Checks that class variables are seen as inherited !"""
 
 
-class BaseClass:
+class BaseClass(object):
     """A simple base class
     """
 

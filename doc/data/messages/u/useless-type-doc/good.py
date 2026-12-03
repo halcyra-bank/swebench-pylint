@@ -1,7 +1,1 @@
-def print_fruit(fruit):
-    """docstring ...
-
-    Args:
-        fruit (str): A fruit.
-    """
-    print(fruit)
+# This is a placeholder for correct code for this message.

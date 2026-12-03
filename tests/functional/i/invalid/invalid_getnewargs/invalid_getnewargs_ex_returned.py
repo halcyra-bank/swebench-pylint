@@ -1,19 +1,19 @@
 """Check invalid value returned by __getnewargs_ex__ """
 
-# pylint: disable=too-few-public-methods,missing-docstring,import-error,use-dict-literal,unnecessary-lambda-assignment,use-dict-literal
+# pylint: disable=too-few-public-methods,missing-docstring,import-error,useless-object-inheritance,use-dict-literal,unnecessary-lambda-assignment
 import six
 
 from missing import Missing
 
 
-class FirstGoodGetNewArgsEx:
+class FirstGoodGetNewArgsEx(object):
     """__getnewargs_ex__ returns <type 'tuple'>"""
 
     def __getnewargs_ex__(self):
         return ((1,), {"2": "2"})
 
 
-class SecondGoodGetNewArgsEx:
+class SecondGoodGetNewArgsEx(object):
     """__getnewargs_ex__ returns <type 'tuple'>"""
 
     def __getnewargs_ex__(self):
@@ -26,77 +26,59 @@ class GetNewArgsExMetaclass(type):
 
 
 @six.add_metaclass(GetNewArgsExMetaclass)
-class ThirdGoodGetNewArgsEx:
+class ThirdGoodGetNewArgsEx(object):
     """GetNewArgsEx through the metaclass."""
 
 
-class FourthGoodGetNewArgsEx:
-    """Test that `args` and `kwargs` (`Name` nodes) are inferred as tuples.
-
-    https://github.com/pylint-dev/pylint/issues/10208
-    """
-    def __init__(self, boo, far, *, hoo, haha):
-        self._foo = boo
-        self._bar = far
-        self._hoo = hoo
-        self._haha = haha
-
-    def __getnewargs_ex__(self):
-        args = (self._foo, self._bar)
-        kwargs = {'hoo': self._hoo,
-                  'haha': self._haha}
-        return args, kwargs
-
-
-class FirstBadGetNewArgsEx:
+class FirstBadGetNewArgsEx(object):
     """ __getnewargs_ex__ returns an integer """
 
     def __getnewargs_ex__(self):  # [invalid-getnewargs-ex-returned]
         return 1
 
 
-class SecondBadGetNewArgsEx:
+class SecondBadGetNewArgsEx(object):
     """ __getnewargs_ex__ returns tuple with incorrect arg length"""
 
     def __getnewargs_ex__(self):  # [invalid-getnewargs-ex-returned]
         return (tuple(1), dict(x="y"), 1)
 
 
-class ThirdBadGetNewArgsEx:
+class ThirdBadGetNewArgsEx(object):
     """ __getnewargs_ex__ returns tuple with wrong type for first arg """
 
     def __getnewargs_ex__(self):  # [invalid-getnewargs-ex-returned]
         return (dict(x="y"), dict(x="y"))
 
 
-class FourthBadGetNewArgsEx:
+class FourthBadGetNewArgsEx(object):
     """ __getnewargs_ex__ returns tuple with wrong type for second arg """
 
     def __getnewargs_ex__(self):  # [invalid-getnewargs-ex-returned]
         return ((1, ), (1, ))
 
 
-class FifthBadGetNewArgsEx:
+class FifthBadGetNewArgsEx(object):
     """ __getnewargs_ex__ returns tuple with wrong type for both args """
 
     def __getnewargs_ex__(self):  # [invalid-getnewargs-ex-returned]
         return ({'x': 'y'}, (2,))
 
 
-class SixthBadGetNewArgsEx:
+class SixthBadGetNewArgsEx(object):
     """ __getnewargs_ex__ returns node which does not have 'value' in AST """
 
     def __getnewargs_ex__(self):  # [invalid-getnewargs-ex-returned]
         return lambda: (1, 2)
 
 
-class AmbigousGetNewArgsEx:
+class AmbigousGetNewArgsEx(object):
     """ Uninferable return value """
 
     __getnewargs_ex__ = lambda self: Missing
 
 
-class AnotherAmbiguousGetNewArgsEx:
+class AnotherAmbiguousGetNewArgsEx(object):
     """Potential uninferable return value"""
 
     def __getnewargs_ex__(self):

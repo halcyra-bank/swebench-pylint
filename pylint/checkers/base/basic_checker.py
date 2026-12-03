@@ -1,6 +1,6 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 """Basic checker for Python code."""
 
@@ -8,20 +8,26 @@ from __future__ import annotations
 
 import collections
 import itertools
+import sys
 from collections.abc import Iterator
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, cast
 
 import astroid
-from astroid import bases, nodes, objects, util
+from astroid import nodes
 
 from pylint import utils as lint_utils
 from pylint.checkers import BaseChecker, utils
-from pylint.interfaces import HIGH, INFERENCE, Confidence
+from pylint.interfaces import HIGH, INFERENCE
 from pylint.reporters.ureports import nodes as reporter_nodes
 from pylint.utils import LinterStats
 
 if TYPE_CHECKING:
     from pylint.lint.pylinter import PyLinter
+
+if sys.version_info >= (3, 8):
+    from typing import Literal
+else:
+    from typing_extensions import Literal
 
 
 class _BasicChecker(BaseChecker):
@@ -70,6 +76,7 @@ def report_by_type_stats(
     # percentage of different types documented and/or with a bad name
     nice_stats: dict[str, dict[str, str]] = {}
     for node_type in ("module", "class", "method", "function"):
+        node_type = cast(Literal["function", "class", "method", "module"], node_type)
         total = stats.get_node_count(node_type)
         nice_stats[node_type] = {}
         if total != 0:
@@ -97,7 +104,6 @@ def report_by_type_stats(
     sect.append(reporter_nodes.Table(children=lines, cols=6, rheaders=1))
 
 
-# pylint: disable-next = too-many-public-methods
 class BasicChecker(_BasicChecker):
     """Basic checker.
 
@@ -182,7 +188,7 @@ class BasicChecker(_BasicChecker):
             "re-raised.",
         ),
         "W0199": (
-            "Assert called on a populated tuple. Did you mean 'assert x,y'?",
+            "Assert called on a 2-item-tuple. Did you mean 'assert x,y'?",
             "assert-on-tuple",
             "A call of assert on a tuple will always evaluate to true if "
             "the tuple is not empty, and will always evaluate to false if "
@@ -205,8 +211,7 @@ class BasicChecker(_BasicChecker):
             "the user intended to do.",
         ),
         "W0126": (
-            "Using a conditional statement with potentially wrong function or method call due to "
-            "missing parentheses",
+            "Using a conditional statement with potentially wrong function or method call due to missing parentheses",
             "missing-parentheses-for-call-in-test",
             "Emitted when a conditional statement (If or ternary if) "
             "seems to wrongly call a function due to missing parentheses",
@@ -247,37 +252,19 @@ class BasicChecker(_BasicChecker):
             "duplicate-value",
             "This message is emitted when a set contains the same value two or more times.",
         ),
-        "W0131": (
-            "Named expression used without context",
-            "named-expr-without-context",
-            "Emitted if named expression is used to do a regular assignment "
-            "outside a context like if, for, while, or a comprehension.",
-        ),
-        "W0133": (
-            "Exception statement has no effect",
-            "pointless-exception-statement",
-            "Used when an exception is created without being assigned, raised or returned "
-            "for subsequent use elsewhere.",
-        ),
-        "W0134": (
-            "'return' shadowed by the 'finally' clause.",
-            "return-in-finally",
-            "Emitted when a 'return' statement is found in a 'finally' block. This will overwrite "
-            "the return value of a function and should be avoided.",
-        ),
     }
 
     reports = (("RP0101", "Statistics by type", report_by_type_stats),)
 
     def __init__(self, linter: PyLinter) -> None:
         super().__init__(linter)
-        self._trys: list[nodes.Try]
+        self._tryfinallys: list[nodes.TryFinally] | None = None
 
     def open(self) -> None:
         """Initialize visit variables and statistics."""
         py_version = self.linter.config.py_version
         self._py38_plus = py_version >= (3, 8)
-        self._trys = []
+        self._tryfinallys = []
         self.linter.stats.reset_node_count()
 
     @utils.only_required_for_messages(
@@ -311,7 +298,7 @@ class BasicChecker(_BasicChecker):
             nodes.Lambda,
             nodes.FunctionDef,
             nodes.ClassDef,
-            bases.Generator,
+            astroid.bases.Generator,
             astroid.UnboundMethod,
             astroid.BoundMethod,
             nodes.Module,
@@ -328,13 +315,11 @@ class BasicChecker(_BasicChecker):
             nodes.Subscript,
         )
         inferred = None
-        emit = isinstance(test, (nodes.Const, *structs, *const_nodes))
+        emit = isinstance(test, (nodes.Const,) + structs + const_nodes)
         maybe_generator_call = None
         if not isinstance(test, except_nodes):
             inferred = utils.safe_infer(test)
-            if isinstance(inferred, util.UninferableBase) and isinstance(
-                test, nodes.Name
-            ):
+            if inferred is astroid.Uninferable and isinstance(test, nodes.Name):
                 emit, maybe_generator_call = BasicChecker._name_holds_generator(test)
 
         # Emit if calling a function that only returns GeneratorExp (always tests True)
@@ -359,54 +344,30 @@ class BasicChecker(_BasicChecker):
 
         if emit:
             self.add_message("using-constant-test", node=test, confidence=INFERENCE)
-        elif isinstance(
-            inferred, const_nodes
-        ) and not BasicChecker._decorators_may_change_type(inferred):
+        elif isinstance(inferred, const_nodes):
             # If the constant node is a FunctionDef or Lambda then
             # it may be an illicit function call due to missing parentheses
             call_inferred = None
             try:
-                # Just forcing the generator to infer all elements.
-                # astroid.exceptions.InferenceError are false positives
-                # see https://github.com/pylint-dev/pylint/pull/8185
-                if isinstance(inferred, (nodes.FunctionDef, nodes.Lambda)):
-                    call_inferred = list(inferred.infer_call_result(node))
+                if isinstance(inferred, nodes.FunctionDef):
+                    call_inferred = inferred.infer_call_result()
+                elif isinstance(inferred, nodes.Lambda):
+                    call_inferred = inferred.infer_call_result(node)
             except astroid.InferenceError:
                 call_inferred = None
             if call_inferred:
-                self.add_message(
-                    "missing-parentheses-for-call-in-test",
-                    node=test,
-                    confidence=INFERENCE,
-                )
+                try:
+                    for inf_call in call_inferred:
+                        if inf_call != astroid.Uninferable:
+                            self.add_message(
+                                "missing-parentheses-for-call-in-test",
+                                node=test,
+                                confidence=INFERENCE,
+                            )
+                            break
+                except astroid.InferenceError:
+                    pass
             self.add_message("using-constant-test", node=test, confidence=INFERENCE)
-
-    @staticmethod
-    def _decorators_may_change_type(inferred: nodes.NodeNG) -> bool:
-        """Return whether `inferred` is a function or method whose decorators
-        may have turned it into something other than a function.
-
-        astroid ignores decorators when inferring a function or a method, so a
-        method decorated with an unknown decorator or with a class (a
-        descriptor such as a third-party ``cached_property``) is still
-        inferred as a method, although accessing it may give any value.
-        """
-        # A BoundMethod proxies an UnboundMethod, which proxies the function.
-        while isinstance(inferred, astroid.UnboundMethod):
-            inferred = inferred._proxied
-        if not (isinstance(inferred, nodes.FunctionDef) and inferred.decorators):
-            return False
-        for decorator in inferred.decorators.nodes:
-            inferred_decorator = utils.safe_infer(decorator)
-            if isinstance(inferred_decorator, nodes.FunctionDef):
-                continue
-            if isinstance(inferred_decorator, nodes.ClassDef) and (
-                inferred_decorator.qname()
-                in {"builtins.staticmethod", "builtins.classmethod"}
-            ):
-                continue
-            return True
-        return False
 
     @staticmethod
     def _name_holds_generator(test: nodes.Name) -> tuple[bool, nodes.Call | None]:
@@ -416,7 +377,7 @@ class BasicChecker(_BasicChecker):
         assert isinstance(test, nodes.Name)
         emit = False
         maybe_generator_call = None
-        lookup_result = test.frame().lookup(test.name)
+        lookup_result = test.frame(future=True).lookup(test.name)
         if not lookup_result:
             return emit, maybe_generator_call
         maybe_generator_assigned = (
@@ -442,28 +403,14 @@ class BasicChecker(_BasicChecker):
         """Check module name, docstring and required arguments."""
         self.linter.stats.node_count["module"] += 1
 
-    def visit_classdef(self, node: nodes.ClassDef) -> None:
+    def visit_classdef(self, _: nodes.ClassDef) -> None:
         """Check module name, docstring and redefinition
         increment branch counter.
         """
         self.linter.stats.node_count["klass"] += 1
-        try:
-            if not any(
-                ancestor.qname() == "typing.NamedTuple" for ancestor in node.ancestors()
-            ):
-                return
-        except astroid.InferenceError:  # pragma: no cover
-            return
-        for child in node.body:
-            if isinstance(child, nodes.AnnAssign) and child.value is not None:
-                self._check_dangerous_default(child.value, child)
 
     @utils.only_required_for_messages(
-        "pointless-statement",
-        "pointless-exception-statement",
-        "pointless-string-statement",
-        "expression-not-assigned",
-        "named-expr-without-context",
+        "pointless-statement", "pointless-string-statement", "expression-not-assigned"
     )
     def visit_expr(self, node: nodes.Expr) -> None:
         """Check for various kind of statements without effect."""
@@ -482,50 +429,26 @@ class BasicChecker(_BasicChecker):
                     if (
                         sibling is not None
                         and sibling.scope() is scope
-                        and isinstance(
-                            sibling, (nodes.Assign, nodes.AnnAssign, nodes.TypeAlias)
-                        )
+                        and isinstance(sibling, (nodes.Assign, nodes.AnnAssign))
                     ):
                         return
             self.add_message("pointless-string-statement", node=node)
             return
 
-        # Warn W0133 for exceptions that are used as statements
-        if isinstance(expr, nodes.Call):
-            name = ""
-            if isinstance(expr.func, nodes.Name):
-                name = expr.func.name
-            elif isinstance(expr.func, nodes.Attribute):
-                name = expr.func.attrname
-
-            # Heuristic: only run inference for names that begin with an uppercase char
-            # This reduces W0133's coverage, but retains acceptable runtime performance
-            # For more details, see: https://github.com/pylint-dev/pylint/issues/8073
-            inferred = utils.safe_infer(expr) if name[:1].isupper() else None
-            if isinstance(inferred, objects.ExceptionInstance):
-                self.add_message(
-                    "pointless-exception-statement", node=node, confidence=INFERENCE
-                )
-            return
-
         # Ignore if this is :
+        # * a direct function call
         # * the unique child of a try/except body
         # * a yield statement
         # * an ellipsis (which can be used on Python 3 instead of pass)
         # warn W0106 if we have any underlying function call (we can't predict
         # side effects), else pointless-statement
         if (
-            isinstance(expr, (nodes.Yield, nodes.Await))
-            or (
-                isinstance(node.parent, (nodes.Try, nodes.TryStar))
-                and node.parent.body == [node]
-            )
+            isinstance(expr, (nodes.Yield, nodes.Await, nodes.Call))
+            or (isinstance(node.parent, nodes.TryExcept) and node.parent.body == [node])
             or (isinstance(expr, nodes.Const) and expr.value is Ellipsis)
         ):
             return
-        if isinstance(expr, nodes.NamedExpr):
-            self.add_message("named-expr-without-context", node=node, confidence=HIGH)
-        elif any(expr.nodes_of_class(nodes.Call)):
+        if any(expr.nodes_of_class(nodes.Call)):
             self.add_message(
                 "expression-not-assigned", node=node, args=expr.as_string()
             )
@@ -553,7 +476,8 @@ class BasicChecker(_BasicChecker):
         args: list[nodes.Starred | nodes.Keyword], variadic_name: str
     ) -> bool:
         return not args or any(
-            (isinstance(a.value, nodes.Name) and a.value.name != variadic_name)
+            isinstance(a.value, nodes.Name)
+            and a.value.name != variadic_name
             or not isinstance(a.value, nodes.Name)
             for a in args
         )
@@ -576,25 +500,35 @@ class BasicChecker(_BasicChecker):
             # The body of the lambda must be a function call expression
             # for the lambda to be unnecessary.
             return
-        match call.func:
-            case nodes.Attribute(expr=nodes.Call()):
-                # Chained call, the intermediate call might
-                # return something else (but we don't check that, yet).
-                return
+        if isinstance(node.body.func, nodes.Attribute) and isinstance(
+            node.body.func.expr, nodes.Call
+        ):
+            # Chained call, the intermediate call might
+            # return something else (but we don't check that, yet).
+            return
 
+        call_site = astroid.arguments.CallSite.from_call(call)
         ordinary_args = list(node.args.args)
         new_call_args = list(self._filter_vararg(node, call.args))
         if node.args.kwarg:
-            if self._has_variadic_argument(call.keywords, node.args.kwarg):
+            if self._has_variadic_argument(call.kwargs, node.args.kwarg):
                 return
-        elif call.keywords:
-            return
 
         if node.args.vararg:
             if self._has_variadic_argument(call.starargs, node.args.vararg):
                 return
         elif call.starargs:
             return
+
+        if call.keywords:
+            # Look for additional keyword arguments that are not part
+            # of the lambda's signature
+            lambda_kwargs = {keyword.name for keyword in node.args.defaults}
+            if len(lambda_kwargs) != len(call_site.keyword_arguments):
+                # Different lengths, so probably not identical
+                return
+            if set(call_site.keyword_arguments).difference(lambda_kwargs):
+                return
 
         # The "ordinary" arguments must be in a correspondence such that:
         # ordinary_args[i].name == call.args[i].name.
@@ -606,19 +540,7 @@ class BasicChecker(_BasicChecker):
             if arg.name != passed_arg.name:
                 return
 
-        # The lambda is necessary if it uses its parameter in the function it is
-        # calling in the lambda's body
-        # e.g. lambda foo: (func1 if foo else func2)(foo)
-        # or if a variable in the called expression is reassigned or deleted later
-        for name in call.func.nodes_of_class(nodes.Name):
-            if (
-                name.lookup(name.name)[0] is node
-                or utils.is_reassigned_after_current(node, name.name)
-                or utils.is_deleted_after_current(node, name.name)
-            ):
-                return
-
-        self.add_message("unnecessary-lambda", node=node)
+        self.add_message("unnecessary-lambda", line=node.fromlineno, node=node)
 
     @utils.only_required_for_messages("dangerous-default-value")
     def visit_functiondef(self, node: nodes.FunctionDef) -> None:
@@ -629,51 +551,49 @@ class BasicChecker(_BasicChecker):
             self.linter.stats.node_count["method"] += 1
         else:
             self.linter.stats.node_count["function"] += 1
-        for default in (node.args.defaults or []) + (node.args.kw_defaults or []):
-            if default:
-                self._check_dangerous_default(default, node)
+        self._check_dangerous_default(node)
 
     visit_asyncfunctiondef = visit_functiondef
 
-    def _check_dangerous_default(
-        self, default: nodes.NodeNG, msg_node: nodes.NodeNG
-    ) -> None:
-        """Emit dangerous-default-value if the inferred default is mutable."""
-        value = utils.safe_infer(default)
-        if not isinstance(value, astroid.Instance):
-            return
-        qname = value.qname()
-        if qname not in DEFAULT_ARGUMENT_SYMBOLS:
-            # The inferred type itself isn't a known mutable, but it might
-            # be a subclass of one (e.g. ``class MyDict(dict): ...``).
+    def _check_dangerous_default(self, node: nodes.FunctionDef) -> None:
+        """Check for dangerous default values as arguments."""
+
+        def is_iterable(internal_node: nodes.NodeNG) -> bool:
+            return isinstance(internal_node, (nodes.List, nodes.Set, nodes.Dict))
+
+        defaults = node.args.defaults or [] + node.args.kw_defaults or []
+        for default in defaults:
+            if not default:
+                continue
             try:
-                qname = next(
-                    (
-                        cls.qname()
-                        for cls in value._proxied.ancestors()
-                        if cls.qname() in DEFAULT_ARGUMENT_SYMBOLS
-                    ),
-                    "",
-                )
-            except astroid.InferenceError:  # pragma: no cover
-                return
-            if not qname:
-                return
-        if value is default:
-            # Literal: [], {}, {1, 2}
-            msg = DEFAULT_ARGUMENT_SYMBOLS[qname]
-        elif isinstance(default, nodes.Call):
-            msg = f"{value.name}()"
-        else:
-            # Variable name referring to a mutable from somewhere else; the
-            # name alone is uninformative, so include the qname.
-            msg = f"{default.as_string()} ({qname})"
-        self.add_message(
-            "dangerous-default-value",
-            node=msg_node,
-            args=(msg,),
-            confidence=INFERENCE,
-        )
+                value = next(default.infer())
+            except astroid.InferenceError:
+                continue
+
+            if (
+                isinstance(value, astroid.Instance)
+                and value.qname() in DEFAULT_ARGUMENT_SYMBOLS
+            ):
+                if value is default:
+                    msg = DEFAULT_ARGUMENT_SYMBOLS[value.qname()]
+                elif isinstance(value, astroid.Instance) or is_iterable(value):
+                    # We are here in the following situation(s):
+                    #   * a dict/set/list/tuple call which wasn't inferred
+                    #     to a syntax node ({}, () etc.). This can happen
+                    #     when the arguments are invalid or unknown to
+                    #     the inference.
+                    #   * a variable from somewhere else, which turns out to be a list
+                    #     or a dict.
+                    if is_iterable(default):
+                        msg = value.pytype()
+                    elif isinstance(default, nodes.Call):
+                        msg = f"{value.name}() ({value.qname()})"
+                    else:
+                        msg = f"{default.as_string()} ({value.qname()})"
+                else:
+                    # this argument is a name
+                    msg = f"{default.as_string()} ({DEFAULT_ARGUMENT_SYMBOLS[value.qname()]})"
+                self.add_message("dangerous-default-value", node=node, args=(msg,))
 
     @utils.only_required_for_messages("unreachable", "lost-exception")
     def visit_return(self, node: nodes.Return) -> None:
@@ -723,62 +643,68 @@ class BasicChecker(_BasicChecker):
             return
 
         expr = utils.safe_infer(call_node.func.expr)
-        if isinstance(expr, util.UninferableBase):
+        if expr is astroid.Uninferable:
             return
         if not expr:
             # we are doubtful on inferred type of node, so here just check if format
             # was called on print()
-            match call_node.func.expr:
-                case nodes.Call(func=nodes.Name(name="print")):
-                    self.add_message("misplaced-format-function", node=call_node)
+            call_expr = call_node.func.expr
+            if not isinstance(call_expr, nodes.Call):
+                return
+            if (
+                isinstance(call_expr.func, nodes.Name)
+                and call_expr.func.name == "print"
+            ):
+                self.add_message("misplaced-format-function", node=call_node)
 
     @utils.only_required_for_messages(
-        "eval-used",
-        "exec-used",
-        "bad-reversed-sequence",
-        "misplaced-format-function",
-        "unreachable",
+        "eval-used", "exec-used", "bad-reversed-sequence", "misplaced-format-function"
     )
     def visit_call(self, node: nodes.Call) -> None:
-        """Visit a Call node."""
-        if utils.is_terminating_func(node):
-            self._check_unreachable(node, confidence=INFERENCE)
+        """Visit a Call node -> check if this is not a disallowed builtin
+        call and check for * or ** use.
+        """
         self._check_misplaced_format_function(node)
         if isinstance(node.func, nodes.Name):
             name = node.func.name
             # ignore the name if it's not a builtin (i.e. not defined in the
             # locals nor globals scope)
-            if not (name in node.frame() or name in node.root()):
-                match name:
-                    case "exec":
-                        self.add_message("exec-used", node=node)
-                    case "reversed":
-                        self._check_reversed(node)
-                    case "eval":
-                        self.add_message("eval-used", node=node)
+            if not (name in node.frame(future=True) or name in node.root()):
+                if name == "exec":
+                    self.add_message("exec-used", node=node)
+                elif name == "reversed":
+                    self._check_reversed(node)
+                elif name == "eval":
+                    self.add_message("eval-used", node=node)
 
     @utils.only_required_for_messages("assert-on-tuple", "assert-on-string-literal")
     def visit_assert(self, node: nodes.Assert) -> None:
         """Check whether assert is used on a tuple or string literal."""
-        match node.test:
-            case nodes.Tuple(elts=elts) if len(elts) > 0:
-                self.add_message("assert-on-tuple", node=node, confidence=HIGH)
-            case nodes.Const(value=str() as val):
-                when = "never" if val else "always"
-                self.add_message("assert-on-string-literal", node=node, args=(when,))
+        if (
+            node.fail is None
+            and isinstance(node.test, nodes.Tuple)
+            and len(node.test.elts) == 2
+        ):
+            self.add_message("assert-on-tuple", node=node)
+
+        if isinstance(node.test, nodes.Const) and isinstance(node.test.value, str):
+            if node.test.value:
+                when = "never"
+            else:
+                when = "always"
+            self.add_message("assert-on-string-literal", node=node, args=(when,))
 
     @utils.only_required_for_messages("duplicate-key")
     def visit_dict(self, node: nodes.Dict) -> None:
         """Check duplicate key in dictionary."""
         keys = set()
         for k, _ in node.items:
-            match k:
-                case nodes.Const():
-                    key = k.value
-                case nodes.Attribute():
-                    key = k.as_string()
-                case _:
-                    continue
+            if isinstance(k, nodes.Const):
+                key = k.value
+            elif isinstance(k, nodes.Attribute):
+                key = k.as_string()
+            else:
+                continue
             if key in keys:
                 self.add_message("duplicate-key", node=node, args=key)
             keys.add(key)
@@ -798,37 +724,33 @@ class BasicChecker(_BasicChecker):
                 )
             values.add(value)
 
-    def visit_try(self, node: nodes.Try) -> None:
-        """Update try block flag."""
-        self._trys.append(node)
+    def visit_tryfinally(self, node: nodes.TryFinally) -> None:
+        """Update try...finally flag."""
+        assert self._tryfinallys is not None
+        self._tryfinallys.append(node)
 
-        for final_node in node.finalbody:
-            for return_node in final_node.nodes_of_class(nodes.Return):
-                self.add_message("return-in-finally", node=return_node, confidence=HIGH)
-
-    def leave_try(self, _: nodes.Try) -> None:
-        """Update try block flag."""
-        self._trys.pop()
+    def leave_tryfinally(self, _: nodes.TryFinally) -> None:
+        """Update try...finally flag."""
+        assert self._tryfinallys is not None
+        self._tryfinallys.pop()
 
     def _check_unreachable(
-        self,
-        node: nodes.Return | nodes.Continue | nodes.Break | nodes.Raise | nodes.Call,
-        confidence: Confidence = HIGH,
+        self, node: nodes.Return | nodes.Continue | nodes.Break | nodes.Raise
     ) -> None:
         """Check unreachable code."""
         unreachable_statement = node.next_sibling()
         if unreachable_statement is not None:
-            if isinstance(unreachable_statement, nodes.Expr) and isinstance(
-                unreachable_statement.value, nodes.Yield
+            if (
+                isinstance(node, nodes.Return)
+                and isinstance(unreachable_statement, nodes.Expr)
+                and isinstance(unreachable_statement.value, nodes.Yield)
             ):
-                # Don't add 'unreachable' for a yield marking a generator.
+                # Don't add 'unreachable' for empty generators.
                 # Only add warning if 'yield' is followed by another node.
                 unreachable_statement = unreachable_statement.next_sibling()
                 if unreachable_statement is None:
                     return
-            self.add_message(
-                "unreachable", node=unreachable_statement, confidence=confidence
-            )
+            self.add_message("unreachable", node=unreachable_statement, confidence=HIGH)
 
     def _check_not_in_finally(
         self,
@@ -842,8 +764,8 @@ class BasicChecker(_BasicChecker):
         If we find a parent which type is in breaker_classes before
         a 'try...finally' block we skip the whole check.
         """
-        # if self._trys is empty, we're not an in try block
-        if not self._trys:
+        # if self._tryfinallys is empty, we're not an in try...finally block
+        if not self._tryfinallys:
             return
         # the node could be a grand-grand...-child of the 'try...finally'
         _parent = node.parent
@@ -862,41 +784,40 @@ class BasicChecker(_BasicChecker):
         except utils.NoSuchArgumentError:
             pass
         else:
-            match argument:
-                case util.UninferableBase():
-                    return
-                case None:
-                    # Nothing was inferred.
-                    # Try to see if we have iter().
-                    if isinstance(node.args[0], nodes.Call):
-                        try:
-                            func = next(node.args[0].func.infer())
-                        except astroid.InferenceError:
-                            return
-                        if getattr(
-                            func, "name", None
-                        ) == "iter" and utils.is_builtin_object(func):
-                            self.add_message("bad-reversed-sequence", node=node)
-                    return
-
-                case nodes.List() | nodes.Tuple():
-                    return
-
-                case astroid.Instance() if not self._py38_plus:
-                    # dicts are reversible, but only from Python 3.8 onward. Prior to
-                    # that, any class based on dict must explicitly provide a
-                    # __reversed__ method
-                    if any(
-                        ancestor.name == "dict" and utils.is_builtin_object(ancestor)
-                        for ancestor in itertools.chain(
-                            (argument._proxied,), argument._proxied.ancestors()
-                        )
-                    ):
-                        try:
-                            argument.locals[REVERSED_PROTOCOL_METHOD]
-                        except KeyError:
-                            self.add_message("bad-reversed-sequence", node=node)
+            if argument is astroid.Uninferable:
+                return
+            if argument is None:
+                # Nothing was inferred.
+                # Try to see if we have iter().
+                if isinstance(node.args[0], nodes.Call):
+                    try:
+                        func = next(node.args[0].func.infer())
+                    except astroid.InferenceError:
                         return
+                    if getattr(
+                        func, "name", None
+                    ) == "iter" and utils.is_builtin_object(func):
+                        self.add_message("bad-reversed-sequence", node=node)
+                return
+
+            if isinstance(argument, (nodes.List, nodes.Tuple)):
+                return
+
+            # dicts are reversible, but only from Python 3.8 onward. Prior to
+            # that, any class based on dict must explicitly provide a
+            # __reversed__ method
+            if not self._py38_plus and isinstance(argument, astroid.Instance):
+                if any(
+                    ancestor.name == "dict" and utils.is_builtin_object(ancestor)
+                    for ancestor in itertools.chain(
+                        (argument._proxied,), argument._proxied.ancestors()
+                    )
+                ):
+                    try:
+                        argument.locals[REVERSED_PROTOCOL_METHOD]
+                    except KeyError:
+                        self.add_message("bad-reversed-sequence", node=node)
+                    return
 
             if hasattr(argument, "getattr"):
                 # everything else is not a proper sequence for reversed()
@@ -919,7 +840,7 @@ class BasicChecker(_BasicChecker):
         # to one AST "With" node with multiple items
         pairs = node.items
         if pairs:
-            for prev_pair, pair in itertools.pairwise(pairs):
+            for prev_pair, pair in zip(pairs, pairs[1:]):
                 if isinstance(prev_pair[1], nodes.AssignName) and (
                     pair[1] is None and not isinstance(pair[0], nodes.Call)
                 ):
@@ -928,8 +849,6 @@ class BasicChecker(_BasicChecker):
                     # If the line number doesn't match
                     # we assume it's a nested "with".
                     self.add_message("confusing-with-statement", node=node)
-
-    visit_asyncwith = visit_with
 
     def _check_self_assigning_variable(self, node: nodes.Assign) -> None:
         # Detect assigning to the same variable.
@@ -948,16 +867,15 @@ class BasicChecker(_BasicChecker):
                 # Unpacking a variable into the same name.
                 return
 
-        match node.value:
-            case nodes.Name():
-                if len(targets) != 1:
-                    return
-                rhs_names = [node.value]
-            case nodes.Tuple():
-                rhs_count = len(node.value.elts)
-                if len(targets) != rhs_count or rhs_count == 1:
-                    return
-                rhs_names = node.value.elts
+        if isinstance(node.value, nodes.Name):
+            if len(targets) != 1:
+                return
+            rhs_names = [node.value]
+        elif isinstance(node.value, nodes.Tuple):
+            rhs_count = len(node.value.elts)
+            if len(targets) != rhs_count or rhs_count == 1:
+                return
+            rhs_names = node.value.elts
 
         for target, lhs_name in zip(targets, rhs_names):
             if not isinstance(lhs_name, nodes.Name):
@@ -1006,5 +924,3 @@ class BasicChecker(_BasicChecker):
     @utils.only_required_for_messages("redeclared-assigned-name")
     def visit_for(self, node: nodes.For) -> None:
         self._check_redeclared_assign_name([node.target])
-
-    visit_asyncfor = visit_for

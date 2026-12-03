@@ -1,9 +1,1 @@
-class Apple:
-    pass
-
-
-class RedDelicious:
-    pass
-
-
-Apple.__class__ = RedDelicious
+# This is a placeholder for correct code for this message.

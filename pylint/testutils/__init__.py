@@ -1,24 +1,24 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 """Functional/non regression tests for pylint."""
 
 __all__ = [
-    "UPDATE_FILE",
-    "UPDATE_OPTION",
+    "_get_tests_info",
+    "_tokenize_str",
     "CheckerTestCase",
     "FunctionalTestFile",
-    "GenericTestReporter",
+    "linter",
     "LintModuleTest",
     "MessageTest",
     "MinimalTestReporter",
-    "UnittestLinter",
-    "_get_tests_info",
-    "_tokenize_str",
-    "create_files",
-    "linter",
     "set_config",
+    "GenericTestReporter",
+    "UPDATE_FILE",
+    "UPDATE_OPTION",
+    "UnittestLinter",
+    "create_files",
 ]
 
 from pylint.testutils.checker_test_case import CheckerTestCase

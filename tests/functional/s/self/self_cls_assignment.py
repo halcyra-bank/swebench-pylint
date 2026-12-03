@@ -1,7 +1,8 @@
 """Warning about assigning self/cls variable."""
-# pylint: disable=too-few-public-methods
+from __future__ import print_function
+# pylint: disable=too-few-public-methods, useless-object-inheritance
 
-class Foo:
+class Foo(object):
     """Class with methods that check for self/cls assignment"""
 
     # pylint: disable=no-self-argument

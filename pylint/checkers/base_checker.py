@@ -1,12 +1,13 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 from __future__ import annotations
 
 import abc
 import functools
-from collections.abc import Iterable, Sequence
+import warnings
+from collections.abc import Iterator
 from inspect import cleandoc
 from tokenize import TokenInfo
 from typing import TYPE_CHECKING, Any
@@ -16,7 +17,7 @@ from astroid import nodes
 from pylint.config.arguments_provider import _ArgumentsProvider
 from pylint.constants import _MSG_ORDER, MAIN_CHECKER_NAME, WarningScope
 from pylint.exceptions import InvalidMessageError
-from pylint.interfaces import UNDEFINED, Confidence, _confidence_or_undefined
+from pylint.interfaces import Confidence, IRawChecker, ITokenChecker, implements
 from pylint.message.message_definition import MessageDefinition
 from pylint.typing import (
     ExtraMessageOptions,
@@ -26,7 +27,6 @@ from pylint.typing import (
     ReportsCallable,
 )
 from pylint.utils import get_rst_section, get_rst_title
-from pylint.utils.utils import _escape_rst_backslashes
 
 if TYPE_CHECKING:
     from pylint.lint import PyLinter
@@ -34,6 +34,7 @@ if TYPE_CHECKING:
 
 @functools.total_ordering
 class BaseChecker(_ArgumentsProvider):
+
     # checker name (you may reuse an existing one)
     name: str = ""
     # ordered list of options to control the checker behaviour
@@ -47,29 +48,34 @@ class BaseChecker(_ArgumentsProvider):
 
     def __init__(self, linter: PyLinter) -> None:
         """Checker instances should have the linter as argument."""
+        if getattr(self, "__implements__", None):
+            warnings.warn(
+                "Using the __implements__ inheritance pattern for BaseChecker is no "
+                "longer supported. Child classes should only inherit BaseChecker or any "
+                "of the other checker types from pylint.checkers.",
+                DeprecationWarning,
+            )
         if self.name is not None:
             self.name = self.name.lower()
         self.linter = linter
+
         _ArgumentsProvider.__init__(self, linter)
 
     def __gt__(self, other: Any) -> bool:
-        """Permits sorting checkers for stable doc and tests.
-
-        The main checker is always the first one, then builtin checkers in alphabetical
-        order, then extension checkers in alphabetical order.
-        """
+        """Sorting of checkers."""
         if not isinstance(other, BaseChecker):
             return False
         if self.name == MAIN_CHECKER_NAME:
             return False
         if other.name == MAIN_CHECKER_NAME:
             return True
-        self_is_builtin = type(self).__module__.startswith("pylint.checkers")
-        if self_is_builtin ^ type(other).__module__.startswith("pylint.checkers"):
-            return not self_is_builtin
+        if type(self).__module__.startswith("pylint.checkers") and not type(
+            other
+        ).__module__.startswith("pylint.checkers"):
+            return False
         return self.name > other.name
 
-    def __eq__(self, other: object) -> bool:
+    def __eq__(self, other: Any) -> bool:
         """Permit to assert Checkers are equal."""
         if not isinstance(other, BaseChecker):
             return False
@@ -90,15 +96,17 @@ class BaseChecker(_ArgumentsProvider):
 
         See: MessageHandlerMixIn.get_full_documentation()
         """
-        return self.get_full_documentation(
-            msgs=self.msgs, options=self._options_and_values(), reports=self.reports
-        )
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", category=DeprecationWarning)
+            return self.get_full_documentation(
+                msgs=self.msgs, options=self.options_and_values(), reports=self.reports
+            )
 
     def get_full_documentation(
         self,
         msgs: dict[str, MessageDefinitionTuple],
-        options: Iterable[tuple[str, OptionDict, Any]],
-        reports: Sequence[tuple[str, str, ReportsCallable]],
+        options: Iterator[tuple[str, OptionDict, Any]],
+        reports: tuple[tuple[str, str, ReportsCallable], ...],
         doc: str | None = None,
         module: str | None = None,
         show_options: bool = True,
@@ -108,13 +116,6 @@ class BaseChecker(_ArgumentsProvider):
         if module:
             # Provide anchor to link against
             result += f".. _{module}:\n\n"
-        else:
-            # Provide anchor to link against, so the documentation can point at
-            # a checker instead of at one of the messages it happens to raise.
-            # Only for the checkers shipped by default, since an extension can
-            # extend one of them and reuse its name, as 'mccabe' does with
-            # 'design', and two identical anchors are an error.
-            result += f".. _{self.name}-checker:\n\n"
         result += f"{get_rst_title(checker_title, '~')}\n"
         if module:
             result += f"This checker is provided by ``{module}``.\n"
@@ -134,16 +135,17 @@ class BaseChecker(_ArgumentsProvider):
         if msgs:
             result += get_rst_title(f"{checker_title} Messages", "^")
             for msgid, msg in sorted(
-                msgs.items(), key=lambda kv: (_MSG_ORDER.index(kv[0][0]), kv[0])
+                msgs.items(), key=lambda kv: (_MSG_ORDER.index(kv[0][0]), kv[1])
             ):
                 msg_def = self.create_message_definition_from_tuple(msgid, msg)
-                msg_help = msg_def.format_help(checkerref=False)
-                result += f"{_escape_rst_backslashes(msg_help)}\n"
+                result += f"{msg_def.format_help(checkerref=False)}\n"
             result += "\n"
         if reports:
             result += get_rst_title(f"{checker_title} Reports", "^")
             for report in reports:
-                result += f":{report[0]}: {report[1]}\n"
+                result += (
+                    ":%s: %s\n" % report[:2]  # pylint: disable=consider-using-f-string
+                )
             result += "\n"
         result += "\n"
         return result
@@ -154,12 +156,11 @@ class BaseChecker(_ArgumentsProvider):
         line: int | None = None,
         node: nodes.NodeNG | None = None,
         args: Any = None,
-        confidence: Confidence | None = UNDEFINED,
+        confidence: Confidence | None = None,
         col_offset: int | None = None,
         end_lineno: int | None = None,
         end_col_offset: int | None = None,
     ) -> None:
-        confidence = _confidence_or_undefined(confidence, stacklevel=2)
         self.linter.add_message(
             msgid, line, node, args, confidence, col_offset, end_lineno, end_col_offset
         )
@@ -192,16 +193,26 @@ class BaseChecker(_ArgumentsProvider):
     def create_message_definition_from_tuple(
         self, msgid: str, msg_tuple: MessageDefinitionTuple
     ) -> MessageDefinition:
-        if isinstance(self, (BaseTokenChecker, BaseRawFileChecker)):
-            default_scope = WarningScope.LINE
-        else:
-            default_scope = WarningScope.NODE
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", category=DeprecationWarning)
+            if isinstance(self, (BaseTokenChecker, BaseRawFileChecker)):
+                default_scope = WarningScope.LINE
+            # TODO: 3.0: Remove deprecated if-statement
+            elif implements(self, (IRawChecker, ITokenChecker)):
+                warnings.warn(  # pragma: no cover
+                    "Checkers should subclass BaseTokenChecker or BaseRawFileChecker "
+                    "instead of using the __implements__ mechanism. Use of __implements__ "
+                    "will no longer be supported in pylint 3.0",
+                    DeprecationWarning,
+                )
+                default_scope = WarningScope.LINE  # pragma: no cover
+            else:
+                default_scope = WarningScope.NODE
         options: ExtraMessageOptions = {}
         if len(msg_tuple) == 4:
-            msg, symbol, descr, msg_options = msg_tuple
-            options = ExtraMessageOptions(**msg_options)
+            (msg, symbol, descr, options) = msg_tuple  # type: ignore[misc]
         elif len(msg_tuple) == 3:
-            msg, symbol, descr = msg_tuple
+            (msg, symbol, descr) = msg_tuple  # type: ignore[misc]
         else:
             error_msg = """Messages should have a msgid, a symbol and a description. Something like this :
 
@@ -222,6 +233,14 @@ class BaseChecker(_ArgumentsProvider):
             self.create_message_definition_from_tuple(msgid, msg_tuple)
             for msgid, msg_tuple in sorted(self.msgs.items())
         ]
+
+    def get_message_definition(self, msgid: str) -> MessageDefinition:
+        for message_definition in self.messages:
+            if message_definition.msgid == msgid:
+                return message_definition
+        error_msg = f"MessageDefinition for '{msgid}' does not exists. "
+        error_msg += f"Choose from {[m.msgid for m in self.messages]}."
+        raise InvalidMessageError(error_msg)
 
     def open(self) -> None:
         """Called before visiting project (i.e. set of modules)."""

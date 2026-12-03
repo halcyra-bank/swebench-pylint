@@ -1,7 +1,6 @@
 """Checks for unnecessary-dunder-call."""
-# pylint: disable=too-few-public-methods, undefined-variable, invalid-name
+# pylint: disable=too-few-public-methods, undefined-variable, useless-object-inheritance
 # pylint: disable=missing-class-docstring, missing-function-docstring
-# pylint: disable=protected-access, unnecessary-lambda-assignment, unnecessary-lambda
 from collections import OrderedDict
 from typing import Any
 
@@ -27,19 +26,19 @@ def is_bigger_than_two(val):
 
 # Test dunder methods don't raise lint
 # if within a dunder method definition.
-class Foo1:
+class Foo1(object):
     def __init__(self):
         object.__init__(self)
 
-class Foo2:
+class Foo2(object):
     def __init__(self):
         super().__init__(self)
 
-class Bar1:
+class Bar1(object):
     def __new__(cls):
         object.__new__(cls)
 
-class Bar2:
+class Bar2(object):
     def __new__(cls):
         super().__new__(cls)
 
@@ -78,7 +77,7 @@ class MyClass(list):
         print("do some special checks")
         return super().__contains__(item)
 
-class PluginBase:
+class PluginBase(object):
     subclasses = []
 
     def __init_subclass__(cls, **kwargs):
@@ -123,22 +122,3 @@ INSTANTIATED_SELF = int("1").__add__(1) # [unnecessary-dunder-call]
 # since we can't apply alternate operators/functions here.
 a = [1, 2, 3]
 assert super(type(a), a).__str__() == "[1, 2, 3]"
-
-class MyString(str):
-    """Custom str implementation"""
-    def rjust(self, width, fillchar= ' '):
-        """Acceptable call to __index__"""
-        width = width.__index__()
-
-# Test no lint raised for these dunders within lambdas
-lambda1 = lambda x: x.__setitem__(1,2)
-lambda2 = lambda x: x.__del__(1)
-lambda3 = lambda x,y: x.__ipow__(y)
-lambda4 = lambda u,v: u.__setitem__(v())
-
-# Test lint raised for these dunders within lambdas
-lambda5 = lambda x: x.__gt__(3) # [unnecessary-dunder-call]
-lambda6 = lambda x,y: x.__or__(y) # [unnecessary-dunder-call]
-lambda7 = lambda x: x.__iter__() # [unnecessary-dunder-call]
-lambda8 = lambda z: z.__hash__() # [unnecessary-dunder-call]
-lambda9 = lambda n: (4).__rmul__(n) # [unnecessary-dunder-call]

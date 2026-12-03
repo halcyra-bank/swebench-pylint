@@ -1,4 +1,4 @@
-# pylint: disable=too-few-public-methods
+# pylint: disable=too-few-public-methods,useless-object-inheritance
 """Test case for the problem described below :
  - A class extends 'object'
  - This class defines its own __init__()
@@ -9,8 +9,9 @@
    object.__init__()
 """
 
+__revision__ = None
 
-class Statement:
+class Statement(object):
     """ ... """
     def __init__(self):
         pass

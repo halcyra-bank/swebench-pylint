@@ -1,2 +1,1 @@
-def forecast(temp: int | float, unit: str | None) -> None:
-    print(f'Temperature: {temp}{unit or ""}')
+# This is a placeholder for correct code for this message.

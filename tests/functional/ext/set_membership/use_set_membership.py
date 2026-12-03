@@ -1,4 +1,4 @@
-# pylint: disable=invalid-name,missing-docstring,pointless-statement,unnecessary-comprehension,undefined-variable,bad-chained-comparison
+# pylint: disable=invalid-name,missing-docstring,pointless-statement,unnecessary-comprehension,undefined-variable
 
 x = 1
 var = frozenset({1, 2, 3})
@@ -33,7 +33,7 @@ True == x in [1, 2, 3]  # [use-set-for-membership]  # noqa: E712
 x in (1, "Hello World", False, None)  # [use-set-for-membership]
 x in (1, [])  # List is not hashable
 
-if x:
+if some_var:
     var2 = 2
 else:
     var2 = []

@@ -1,9 +1,5 @@
-# pylint: disable=too-few-public-methods, import-error, missing-docstring, unnecessary-pass
-
-# Disabled because of a bug with pypy 3.8 see
-# https://github.com/pylint-dev/pylint/pull/7918#issuecomment-1352737369
-# pylint: disable=multiple-statements
-
+"""Errors for invalid sequence indices"""
+# pylint: disable=too-few-public-methods, import-error, missing-docstring, useless-object-inheritance, unnecessary-pass
 import six
 from unknown import Unknown
 
@@ -30,7 +26,7 @@ def function4():
 
 def function5():
     """list index does not implement __index__"""
-    class NonIndexType:
+    class NonIndexType(object):
         """Class without __index__ method"""
         pass
 
@@ -66,7 +62,7 @@ def function11():
 
 def function12():
     """list index implements __index__"""
-    class IndexType:
+    class IndexType(object):
         """Class with __index__ method"""
         def __index__(self):
             """Allow objects of this class to be used as slice indices"""
@@ -76,7 +72,7 @@ def function12():
 
 def function13():
     """list index implements __index__ in a superclass"""
-    class IndexType:
+    class IndexType(object):
         """Class with __index__ method"""
         def __index__(self):
             """Allow objects of this class to be used as slice indices"""
@@ -206,14 +202,14 @@ def function24():
     test[0] = 0 # setitem with int, no error
     del test[0] # delitem with int, no error
 
-# Test ExtSlice usage
+# Teest ExtSlice usage
 def function25():
     """Extended slice used with a list"""
     return TESTLIST[..., 0] # [invalid-sequence-index]
 
 def function26():
     """Extended slice used with an object that implements __getitem__"""
-    class ExtSliceTest:
+    class ExtSliceTest(object):
         """Permit extslice syntax by implementing __getitem__"""
         def __getitem__(self, index):
             return 0
@@ -236,7 +232,7 @@ def function28():
             return 24
 
     @six.add_metaclass(Meta)
-    class Works:
+    class Works(object):
         pass
 
     @six.add_metaclass(Meta)
@@ -244,11 +240,3 @@ def function28():
         pass
 
     return Works['hello'] + Error['hello']
-
-
-# https://github.com/pylint-dev/pylint/issues/9683
-def range_attributes_as_index():
-    """``range.start``, ``stop`` and ``step`` are ints."""
-    letters = ["A", "B", "C"]
-    indexes = range(3)
-    return letters[indexes.start] + letters[indexes.stop] + letters[indexes.step]

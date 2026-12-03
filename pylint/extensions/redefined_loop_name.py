@@ -1,6 +1,6 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 """Optional checker to warn when loop variables are overwritten in the loop's body."""
 
@@ -15,6 +15,7 @@ from pylint.lint import PyLinter
 
 
 class RedefinedLoopNameChecker(checkers.BaseChecker):
+
     name = "redefined-loop-name"
 
     msgs = {
@@ -79,13 +80,9 @@ class RedefinedLoopNameChecker(checkers.BaseChecker):
 
         self._loop_variables.append((node, assigned_to, node.scope()))
 
-    visit_asyncfor = visit_for
-
     @utils.only_required_for_messages("redefined-loop-name")
     def leave_for(self, node: nodes.For) -> None:  # pylint: disable=unused-argument
         self._loop_variables.pop()
-
-    leave_asyncfor = leave_for
 
 
 def register(linter: PyLinter) -> None:

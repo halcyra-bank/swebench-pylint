@@ -1,13 +1,12 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 from __future__ import annotations
 
 import warnings
 
 import astroid
-from astroid import nodes
 
 from pylint.checkers.base_checker import BaseChecker
 from pylint.checkers.utils import only_required_for_messages
@@ -28,23 +27,19 @@ class TestASTWalker:
             self.called: set[str] = set()
 
         @only_required_for_messages("first-message")
-        def visit_module(
-            self, module: nodes.Module  # pylint: disable=unused-argument
-        ) -> None:
+        def visit_module(self, module):  # pylint: disable=unused-argument
             self.called.add("module")
 
         @only_required_for_messages("second-message")
-        def visit_call(self, module: nodes.Call) -> None:
+        def visit_call(self, module):
             raise NotImplementedError
 
         @only_required_for_messages("second-message", "third-message")
-        def visit_assignname(
-            self, module: nodes.AssignName  # pylint: disable=unused-argument
-        ) -> None:
+        def visit_assignname(self, module):  # pylint: disable=unused-argument
             self.called.add("assignname")
 
         @only_required_for_messages("second-message")
-        def leave_assignname(self, module: nodes.AssignName) -> None:
+        def leave_assignname(self, module):
             raise NotImplementedError
 
     def test_only_required_for_messages(self) -> None:
@@ -64,9 +59,7 @@ class TestASTWalker:
                 self.called = False
 
             @only_required_for_messages("first-message")
-            def visit_assname(
-                self, node: nodes.AssignName  # pylint: disable=unused-argument
-            ) -> None:
+            def visit_assname(self, node):  # pylint: disable=unused-argument
                 self.called = True
 
         linter = self.MockLinter({"first-message": True})

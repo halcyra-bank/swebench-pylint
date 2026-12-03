@@ -1,13 +1,14 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from warnings import warn
 
 from pylint.constants import MSG_TYPES
-from pylint.interfaces import Confidence, _confidence_or_undefined
+from pylint.interfaces import UNDEFINED, Confidence
 from pylint.typing import MessageLocationTuple
 
 
@@ -34,16 +35,32 @@ class Message:  # pylint: disable=too-many-instance-attributes
         self,
         msg_id: str,
         symbol: str,
-        location: MessageLocationTuple,
+        location: tuple[str, str, str, str, int, int] | MessageLocationTuple,
         msg: str,
         confidence: Confidence | None,
     ) -> None:
+        if not isinstance(location, MessageLocationTuple):
+            warn(
+                "In pylint 3.0, Messages will only accept a MessageLocationTuple as location parameter",
+                DeprecationWarning,
+            )
+            location = MessageLocationTuple(
+                location[0],
+                location[1],
+                location[2],
+                location[3],
+                location[4],
+                location[5],
+                None,
+                None,
+            )
+
         self.msg_id = msg_id
         self.symbol = symbol
         self.msg = msg
         self.C = msg_id[0]
         self.category = MSG_TYPES[msg_id[0]]
-        self.confidence = _confidence_or_undefined(confidence, stacklevel=2)
+        self.confidence = confidence or UNDEFINED
         self.abspath = location.abspath
         self.path = location.path
         self.module = location.module

@@ -1,5 +1,1 @@
-def print_colors(**colors):
-    print(colors)
-
-
-print_colors(**dict(red=1, black=2))
+# This is a placeholder for correct code for this message.

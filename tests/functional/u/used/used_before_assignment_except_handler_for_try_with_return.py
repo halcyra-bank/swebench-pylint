@@ -1,8 +1,8 @@
 """Tests for used-before-assignment with assignments in except handlers after
 try blocks with return statements.
-See: https://github.com/pylint-dev/pylint/issues/5500.
+See: https://github.com/PyCQA/pylint/issues/5500.
 """
-# pylint: disable=inconsistent-return-statements,broad-exception-raised
+# pylint: disable=inconsistent-return-statements
 
 
 def function():
@@ -77,7 +77,7 @@ def func_ok5(var):
 
 def func_ok6(var):
     """Define 'msg' in one handler nested under if block."""
-    err_message = "Division by 0"
+    err_message = False
     try:
         return 1 / var.some_other_func()
     except ZeroDivisionError:

@@ -1,6 +1,6 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt
 
 """Checker for string formatting operations."""
 
@@ -12,10 +12,10 @@ import sys
 import tokenize
 from collections import Counter
 from collections.abc import Iterable, Sequence
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 import astroid
-from astroid import arguments, bases, nodes, util
+from astroid import bases, nodes
 from astroid.typing import SuccessfulInferenceResult
 
 from pylint.checkers import BaseChecker, BaseRawFileChecker, BaseTokenChecker, utils
@@ -25,6 +25,11 @@ from pylint.typing import MessageDefinitionTuple
 
 if TYPE_CHECKING:
     from pylint.lint import PyLinter
+
+if sys.version_info >= (3, 8):
+    from typing import Literal
+else:
+    from typing_extensions import Literal
 
 
 _AST_NODE_STR_TYPES = ("__builtin__.unicode", "__builtin__.str", "builtins.str")
@@ -56,145 +61,140 @@ _PREFIXES = {
     "Rb",
     "RB",
 }
-_PAREN_IGNORE_TOKEN_TYPES = (
-    tokenize.NEWLINE,
-    tokenize.NL,
-    tokenize.COMMENT,
-)
 SINGLE_QUOTED_REGEX = re.compile(f"({'|'.join(_PREFIXES)})?'''")
 DOUBLE_QUOTED_REGEX = re.compile(f"({'|'.join(_PREFIXES)})?\"\"\"")
 QUOTE_DELIMITER_REGEX = re.compile(f"({'|'.join(_PREFIXES)})?(\"|')", re.DOTALL)
 
-MSGS: dict[str, MessageDefinitionTuple] = (
-    {  # pylint: disable=consider-using-namedtuple-or-dataclass
-        "E1300": (
-            "Unsupported format character %r (%#02x) at index %d",
-            "bad-format-character",
-            "Used when an unsupported format character is used in a format string.",
-        ),
-        "E1301": (
-            "Format string ends in middle of conversion specifier",
-            "truncated-format-string",
-            "Used when a format string terminates before the end of a "
-            "conversion specifier.",
-        ),
-        "E1302": (
-            "Mixing named and unnamed conversion specifiers in format string",
-            "mixed-format-string",
-            "Used when a format string contains both named (e.g. '%(foo)d') "
-            "and unnamed (e.g. '%d') conversion specifiers.  This is also "
-            "used when a named conversion specifier contains * for the "
-            "minimum field width and/or precision.",
-        ),
-        "E1303": (
-            "Expected mapping for format string, not %s",
-            "format-needs-mapping",
-            "Used when a format string that uses named conversion specifiers "
-            "is used with an argument that is not a mapping.",
-        ),
-        "W1300": (
-            "Format string dictionary key should be a string, not %s",
-            "bad-format-string-key",
-            "Used when a format string that uses named conversion specifiers "
-            "is used with a dictionary whose keys are not all strings.",
-        ),
-        "W1301": (
-            "Unused key %r in format string dictionary",
-            "unused-format-string-key",
-            "Used when a format string that uses named conversion specifiers "
-            "is used with a dictionary that contains keys not required by the "
-            "format string.",
-        ),
-        "E1304": (
-            "Missing key %r in format string dictionary",
-            "missing-format-string-key",
-            "Used when a format string that uses named conversion specifiers "
-            "is used with a dictionary that doesn't contain all the keys "
-            "required by the format string.",
-        ),
-        "E1305": (
-            "Too many arguments for format string",
-            "too-many-format-args",
-            "Used when a format string that uses unnamed conversion "
-            "specifiers is given too many arguments.",
-        ),
-        "E1306": (
-            "Not enough arguments for format string",
-            "too-few-format-args",
-            "Used when a format string that uses unnamed conversion "
-            "specifiers is given too few arguments",
-        ),
-        "E1307": (
-            "Argument %r does not match format type %r",
-            "bad-string-format-type",
-            "Used when a type required by format string "
-            "is not suitable for actual argument type",
-        ),
-        "E1310": (
-            "Suspicious argument in %s.%s call",
-            "bad-str-strip-call",
-            "The argument to a str.{l,r,}strip call contains a duplicate character,",
-        ),
-        "W1302": (
-            "Invalid format string",
-            "bad-format-string",
-            "Used when a PEP 3101 format string is invalid.",
-        ),
-        "W1303": (
-            "Missing keyword argument %r for format string",
-            "missing-format-argument-key",
-            "Used when a PEP 3101 format string that uses named fields "
-            "doesn't receive one or more required keywords.",
-        ),
-        "W1304": (
-            "Unused format argument %r",
-            "unused-format-string-argument",
-            "Used when a PEP 3101 format string that uses named "
-            "fields is used with an argument that "
-            "is not required by the format string.",
-        ),
-        "W1305": (
-            "Format string contains both automatic field numbering "
-            "and manual field specification",
-            "format-combined-specification",
-            "Used when a PEP 3101 format string contains both automatic "
-            "field numbering (e.g. '{}') and manual field "
-            "specification (e.g. '{0}').",
-        ),
-        "W1306": (
-            "Missing format attribute %r in format specifier %r",
-            "missing-format-attribute",
-            "Used when a PEP 3101 format string uses an "
-            "attribute specifier ({0.length}), but the argument "
-            "passed for formatting doesn't have that attribute.",
-        ),
-        "W1307": (
-            "Using invalid lookup key %r in format specifier %r",
-            "invalid-format-index",
-            "Used when a PEP 3101 format string uses a lookup specifier "
-            "({a[1]}), but the argument passed for formatting "
-            "doesn't contain or doesn't have that key as an attribute.",
-        ),
-        "W1308": (
-            "Duplicate string formatting argument %r, consider passing as named argument",
-            "duplicate-string-formatting-argument",
-            "Used when we detect that a string formatting is "
-            "repeating an argument instead of using named string arguments",
-        ),
-        "W1309": (
-            "Using an f-string that does not have any interpolated variables",
-            "f-string-without-interpolation",
-            "Used when we detect an f-string that does not use any interpolation variables, "
-            "in which case it can be either a normal string or a bug in the code.",
-        ),
-        "W1310": (
-            "Using formatting for a string that does not have any interpolated variables",
-            "format-string-without-interpolation",
-            "Used when we detect a string that does not have any interpolation variables, "
-            "in which case it can be either a normal string without formatting or a bug in the code.",
-        ),
-    }
-)
+MSGS: dict[
+    str, MessageDefinitionTuple
+] = {  # pylint: disable=consider-using-namedtuple-or-dataclass
+    "E1300": (
+        "Unsupported format character %r (%#02x) at index %d",
+        "bad-format-character",
+        "Used when an unsupported format character is used in a format string.",
+    ),
+    "E1301": (
+        "Format string ends in middle of conversion specifier",
+        "truncated-format-string",
+        "Used when a format string terminates before the end of a "
+        "conversion specifier.",
+    ),
+    "E1302": (
+        "Mixing named and unnamed conversion specifiers in format string",
+        "mixed-format-string",
+        "Used when a format string contains both named (e.g. '%(foo)d') "
+        "and unnamed (e.g. '%d') conversion specifiers.  This is also "
+        "used when a named conversion specifier contains * for the "
+        "minimum field width and/or precision.",
+    ),
+    "E1303": (
+        "Expected mapping for format string, not %s",
+        "format-needs-mapping",
+        "Used when a format string that uses named conversion specifiers "
+        "is used with an argument that is not a mapping.",
+    ),
+    "W1300": (
+        "Format string dictionary key should be a string, not %s",
+        "bad-format-string-key",
+        "Used when a format string that uses named conversion specifiers "
+        "is used with a dictionary whose keys are not all strings.",
+    ),
+    "W1301": (
+        "Unused key %r in format string dictionary",
+        "unused-format-string-key",
+        "Used when a format string that uses named conversion specifiers "
+        "is used with a dictionary that contains keys not required by the "
+        "format string.",
+    ),
+    "E1304": (
+        "Missing key %r in format string dictionary",
+        "missing-format-string-key",
+        "Used when a format string that uses named conversion specifiers "
+        "is used with a dictionary that doesn't contain all the keys "
+        "required by the format string.",
+    ),
+    "E1305": (
+        "Too many arguments for format string",
+        "too-many-format-args",
+        "Used when a format string that uses unnamed conversion "
+        "specifiers is given too many arguments.",
+    ),
+    "E1306": (
+        "Not enough arguments for format string",
+        "too-few-format-args",
+        "Used when a format string that uses unnamed conversion "
+        "specifiers is given too few arguments",
+    ),
+    "E1307": (
+        "Argument %r does not match format type %r",
+        "bad-string-format-type",
+        "Used when a type required by format string "
+        "is not suitable for actual argument type",
+    ),
+    "E1310": (
+        "Suspicious argument in %s.%s call",
+        "bad-str-strip-call",
+        "The argument to a str.{l,r,}strip call contains a duplicate character,",
+    ),
+    "W1302": (
+        "Invalid format string",
+        "bad-format-string",
+        "Used when a PEP 3101 format string is invalid.",
+    ),
+    "W1303": (
+        "Missing keyword argument %r for format string",
+        "missing-format-argument-key",
+        "Used when a PEP 3101 format string that uses named fields "
+        "doesn't receive one or more required keywords.",
+    ),
+    "W1304": (
+        "Unused format argument %r",
+        "unused-format-string-argument",
+        "Used when a PEP 3101 format string that uses named "
+        "fields is used with an argument that "
+        "is not required by the format string.",
+    ),
+    "W1305": (
+        "Format string contains both automatic field numbering "
+        "and manual field specification",
+        "format-combined-specification",
+        "Used when a PEP 3101 format string contains both automatic "
+        "field numbering (e.g. '{}') and manual field "
+        "specification (e.g. '{0}').",
+    ),
+    "W1306": (
+        "Missing format attribute %r in format specifier %r",
+        "missing-format-attribute",
+        "Used when a PEP 3101 format string uses an "
+        "attribute specifier ({0.length}), but the argument "
+        "passed for formatting doesn't have that attribute.",
+    ),
+    "W1307": (
+        "Using invalid lookup key %r in format specifier %r",
+        "invalid-format-index",
+        "Used when a PEP 3101 format string uses a lookup specifier "
+        "({a[1]}), but the argument passed for formatting "
+        "doesn't contain or doesn't have that key as an attribute.",
+    ),
+    "W1308": (
+        "Duplicate string formatting argument %r, consider passing as named argument",
+        "duplicate-string-formatting-argument",
+        "Used when we detect that a string formatting is "
+        "repeating an argument instead of using named string arguments",
+    ),
+    "W1309": (
+        "Using an f-string that does not have any interpolated variables",
+        "f-string-without-interpolation",
+        "Used when we detect an f-string that does not use any interpolation variables, "
+        "in which case it can be either a normal string or a bug in the code.",
+    ),
+    "W1310": (
+        "Using formatting for a string that does not have any interpolated variables",
+        "format-string-without-interpolation",
+        "Used when we detect a string that does not have any interpolation variables, "
+        "in which case it can be either a normal string without formatting or a bug in the code.",
+    ),
+}
 
 OTHER_NODES = (
     nodes.Const,
@@ -223,20 +223,18 @@ def get_access_path(key: str | Literal[0], parts: list[tuple[bool, str]]) -> str
 def arg_matches_format_type(
     arg_type: SuccessfulInferenceResult, format_type: str
 ) -> bool:
-    if format_type in "sra":
-        # All types can be printed with %s, %r and %a
+    if format_type in "sr":
+        # All types can be printed with %s and %r
         return True
     if isinstance(arg_type, astroid.Instance):
-        # Subclasses behave like their builtin base: ``bool`` and ``IntEnum``
-        # members format like ``int``, a ``float`` subclass like ``float``.
-        if arg_type.is_subtype_of("builtins.str"):
+        arg_type = arg_type.pytype()
+        if arg_type == "builtins.str":
             return format_type == "c"
-        if arg_type.is_subtype_of("builtins.int"):
+        if arg_type == "builtins.float":
+            return format_type in "deEfFgGn%"
+        if arg_type == "builtins.int":
             # Integers allow all types
             return True
-        if arg_type.is_subtype_of("builtins.float"):
-            # ``i`` and ``u`` accept a float at runtime (truncated like ``d``)
-            return format_type in "diueEfFgGn%"
         return False
     return True
 
@@ -249,7 +247,7 @@ class StringFormatChecker(BaseChecker):
     name = "string"
     msgs = MSGS
 
-    # pylint: disable = too-many-branches, too-many-locals, too-many-statements
+    # pylint: disable=too-many-branches
     @only_required_for_messages(
         "bad-format-character",
         "truncated-format-string",
@@ -339,7 +337,7 @@ class StringFormatChecker(BaseChecker):
                     if (
                         format_type is not None
                         and arg_type
-                        and not isinstance(arg_type, util.UninferableBase)
+                        and arg_type != astroid.Uninferable
                         and not arg_matches_format_type(arg_type, format_type)
                     ):
                         self.add_message(
@@ -397,7 +395,7 @@ class StringFormatChecker(BaseChecker):
                     arg_type = utils.safe_infer(arg)
                     if (
                         arg_type
-                        and not isinstance(arg_type, util.UninferableBase)
+                        and arg_type != astroid.Uninferable
                         and not arg_matches_format_type(arg_type, format_type)
                     ):
                         self.add_message(
@@ -411,7 +409,7 @@ class StringFormatChecker(BaseChecker):
         self._check_interpolation(node)
 
     def _check_interpolation(self, node: nodes.JoinedStr) -> None:
-        if isinstance(node.parent, (nodes.TemplateStr, nodes.FormattedValue)):
+        if isinstance(node.parent, nodes.FormattedValue):
             return
         for value in node.values:
             if isinstance(value, nodes.FormattedValue):
@@ -419,27 +417,27 @@ class StringFormatChecker(BaseChecker):
         self.add_message("f-string-without-interpolation", node=node)
 
     def visit_call(self, node: nodes.Call) -> None:
-        match func := utils.safe_infer(node.func):
-            case astroid.BoundMethod(
-                bound=astroid.Instance(name="str" | "unicode" | "bytes" as bound_name),
-            ):
-                if func.name in {"strip", "lstrip", "rstrip"} and node.args:
-                    arg = utils.safe_infer(node.args[0])
-                    if not (
-                        isinstance(arg, nodes.Const) and isinstance(arg.value, str)
-                    ):
-                        return
-                    if len(arg.value) != len(set(arg.value)):
-                        self.add_message(
-                            "bad-str-strip-call",
-                            node=node,
-                            args=(bound_name, func.name),
-                        )
-                elif func.name == "format":
-                    self._check_new_format(node, func)
+        func = utils.safe_infer(node.func)
+        if (
+            isinstance(func, astroid.BoundMethod)
+            and isinstance(func.bound, astroid.Instance)
+            and func.bound.name in {"str", "unicode", "bytes"}
+        ):
+            if func.name in {"strip", "lstrip", "rstrip"} and node.args:
+                arg = utils.safe_infer(node.args[0])
+                if not isinstance(arg, nodes.Const) or not isinstance(arg.value, str):
+                    return
+                if len(arg.value) != len(set(arg.value)):
+                    self.add_message(
+                        "bad-str-strip-call",
+                        node=node,
+                        args=(func.bound.name, func.name),
+                    )
+            elif func.name == "format":
+                self._check_new_format(node, func)
 
     def _detect_vacuous_formatting(
-        self, node: nodes.Call, positional_arguments: list[SuccessfulInferenceResult]
+        self, node: nodes.Call, positional_arguments
     ) -> None:
         counter = collections.Counter(
             arg.name for arg in positional_arguments if isinstance(arg, nodes.Name)
@@ -475,7 +473,7 @@ class StringFormatChecker(BaseChecker):
         if not (isinstance(strnode, nodes.Const) and isinstance(strnode.value, str)):
             return
         try:
-            call_site = arguments.CallSite.from_call(node)
+            call_site = astroid.arguments.CallSite.from_call(node)
         except astroid.InferenceError:
             return
 
@@ -496,7 +494,7 @@ class StringFormatChecker(BaseChecker):
 
         check_args = False
         # Consider "{[0]} {[1]}" as num_args.
-        num_args += sum(1 for field in named_fields if not field)
+        num_args += sum(1 for field in named_fields if field == "")
         if named_fields:
             for field in named_fields:
                 if field and field not in named_arguments:
@@ -511,7 +509,7 @@ class StringFormatChecker(BaseChecker):
             # num_args can be 0 if manual_pos is not.
             num_args = num_args or manual_pos
             if positional_arguments or num_args:
-                empty = not all(field for field in named_fields)
+                empty = any(field == "" for field in named_fields)
                 if named_arguments or empty:
                     # Verify the required number of positional arguments
                     # only if the .format got at least one keyword argument.
@@ -535,12 +533,8 @@ class StringFormatChecker(BaseChecker):
         self._detect_vacuous_formatting(node, positional_arguments)
         self._check_new_format_specifiers(node, fields, named_arguments)
 
-    # pylint: disable = too-many-statements
     def _check_new_format_specifiers(
-        self,
-        node: nodes.Call,
-        fields: list[tuple[str, list[tuple[bool, str]]]],
-        named: dict[str, SuccessfulInferenceResult],
+        self, node: nodes.Call, fields: list[tuple[str, list[tuple[bool, str]]]], named
     ) -> None:
         """Check attribute and index access in the format
         string ("{0.a}" and "{0[a]}").
@@ -549,7 +543,7 @@ class StringFormatChecker(BaseChecker):
         for key, specifiers in fields:
             # Obtain the argument. If it can't be obtained
             # or inferred, skip this check.
-            if not key:
+            if key == "":
                 # {[0]} will have an unnamed argument, defaulting
                 # to 0. It will not be present in `named`, so use the value
                 # 0 for it.
@@ -563,13 +557,13 @@ class StringFormatChecker(BaseChecker):
                 if key not in named:
                     continue
                 argname = named[key]
-            if argname is None or isinstance(argname, util.UninferableBase):
+            if argname in (astroid.Uninferable, None):
                 continue
             try:
                 argument = utils.safe_infer(argname)
             except astroid.InferenceError:
                 continue
-            if not (specifiers and argument):
+            if not specifiers or not argument:
                 # No need to check this key if it doesn't
                 # use attribute / item access
                 continue
@@ -580,7 +574,7 @@ class StringFormatChecker(BaseChecker):
             previous = argument
             parsed: list[tuple[bool, str]] = []
             for is_attribute, specifier in specifiers:
-                if isinstance(previous, util.UninferableBase):
+                if previous is astroid.Uninferable:
                     break
                 parsed.append((is_attribute, specifier))
                 if is_attribute:
@@ -613,7 +607,7 @@ class StringFormatChecker(BaseChecker):
                             warn_error = True
                         except astroid.InferenceError:
                             break
-                        if isinstance(previous, util.UninferableBase):
+                        if previous is astroid.Uninferable:
                             break
                     else:
                         try:
@@ -714,97 +708,41 @@ class StringConstantChecker(BaseTokenChecker, BaseRawFileChecker):
 
     def __init__(self, linter: PyLinter) -> None:
         super().__init__(linter)
-        self.string_tokens: dict[tuple[int, int], tuple[str, tokenize.TokenInfo]] = {}
-        """Token position -> (token value, token)."""
-        self._next_string_tokens: dict[tokenize.TokenInfo, tokenize.TokenInfo] = {}
-        self._parenthesized_string_tokens: dict[tuple[int, int], bool] = {}
+        self.string_tokens: dict[
+            tuple[int, int], tuple[str, tokenize.TokenInfo | None]
+        ] = {}
+        """Token position -> (token value, next token)."""
 
     def process_module(self, node: nodes.Module) -> None:
         self._unicode_literals = "unicode_literals" in node.future_imports
 
     def process_tokens(self, tokens: list[tokenize.TokenInfo]) -> None:
-        self._next_string_tokens.clear()
         encoding = "ascii"
         for i, (token_type, token, start, _, line) in enumerate(tokens):
-            match token_type:
-                case tokenize.ENCODING:
-                    # this is always the first token processed
-                    encoding = token
-                case tokenize.STRING:
-                    # 'token' is the whole un-parsed token; we can look at the start
-                    # of it to see whether it's a raw or unicode string etc.
-                    self.process_string_token(token, start[0], start[1])
-                    # We figure the next token, ignoring comments & newlines:
-                    j = i + 1
-                    while j < len(tokens) and tokens[j].type in (
-                        tokenize.NEWLINE,
-                        tokenize.NL,
-                        tokenize.COMMENT,
-                    ):
-                        j += 1
-                    next_token = tokens[j] if j < len(tokens) else None
-                    if encoding != "ascii":
-                        # We convert `tokenize` character count into a byte count,
-                        # to match with astroid `.col_offset`
-                        start = (start[0], len(line[: start[1]].encode(encoding)))
-                    self.string_tokens[start] = (str_eval(token), tokens[i])
-                    if next_token is not None and next_token.type == tokenize.STRING:
-                        self._next_string_tokens[tokens[i]] = next_token
-                    is_parenthesized = self._is_initial_string_token(
-                        i, tokens
-                    ) and self._is_parenthesized(i, tokens)
-                    self._parenthesized_string_tokens[start] = is_parenthesized
+            if token_type == tokenize.ENCODING:
+                # this is always the first token processed
+                encoding = token
+            elif token_type == tokenize.STRING:
+                # 'token' is the whole un-parsed token; we can look at the start
+                # of it to see whether it's a raw or unicode string etc.
+                self.process_string_token(token, start[0], start[1])
+                # We figure the next token, ignoring comments & newlines:
+                j = i + 1
+                while j < len(tokens) and tokens[j].type in (
+                    tokenize.NEWLINE,
+                    tokenize.NL,
+                    tokenize.COMMENT,
+                ):
+                    j += 1
+                next_token = tokens[j] if j < len(tokens) else None
+                if encoding != "ascii":
+                    # We convert `tokenize` character count into a byte count,
+                    # to match with astroid `.col_offset`
+                    start = (start[0], len(line[: start[1]].encode(encoding)))
+                self.string_tokens[start] = (str_eval(token), next_token)
 
         if self.linter.config.check_quote_consistency:
             self.check_for_consistent_string_delimiters(tokens)
-
-    def _is_initial_string_token(
-        self, index: int, tokens: Sequence[tokenize.TokenInfo]
-    ) -> bool:
-        # Must NOT be preceded by a string literal
-        prev_token = self._find_prev_token(index, tokens)
-        if prev_token and prev_token.type == tokenize.STRING:
-            return False
-        # Must be followed by a string literal token.
-        next_token = self._find_next_token(index, tokens)
-        return bool(next_token and next_token.type == tokenize.STRING)
-
-    def _is_parenthesized(self, index: int, tokens: list[tokenize.TokenInfo]) -> bool:
-        prev_token = self._find_prev_token(
-            index, tokens, ignore=(*_PAREN_IGNORE_TOKEN_TYPES, tokenize.STRING)
-        )
-        if not (prev_token and prev_token.type == tokenize.OP and prev_token[1] == "("):
-            return False
-        next_token = self._find_next_token(
-            index, tokens, ignore=(*_PAREN_IGNORE_TOKEN_TYPES, tokenize.STRING)
-        )
-        return bool(
-            next_token and next_token.type == tokenize.OP and next_token[1] == ")"
-        )
-
-    def _find_prev_token(
-        self,
-        index: int,
-        tokens: Sequence[tokenize.TokenInfo],
-        *,
-        ignore: tuple[int, ...] = _PAREN_IGNORE_TOKEN_TYPES,
-    ) -> tokenize.TokenInfo | None:
-        i = index - 1
-        while i >= 0 and tokens[i].type in ignore:
-            i -= 1
-        return tokens[i] if i >= 0 else None
-
-    def _find_next_token(
-        self,
-        index: int,
-        tokens: Sequence[tokenize.TokenInfo],
-        *,
-        ignore: tuple[int, ...] = _PAREN_IGNORE_TOKEN_TYPES,
-    ) -> tokenize.TokenInfo | None:
-        i = index + 1
-        while i < len(tokens) and tokens[i].type in ignore:
-            i += 1
-        return tokens[i] if i < len(tokens) else None
 
     @only_required_for_messages("implicit-str-concat")
     def visit_call(self, node: nodes.Call) -> None:
@@ -840,23 +778,8 @@ class StringConstantChecker(BaseTokenChecker, BaseRawFileChecker):
         """
         string_delimiters: Counter[str] = collections.Counter()
 
-        inside_fstring = False  # whether token is inside f-string (since 3.12)
-        target_py312 = self.linter.config.py_version >= (3, 12)
-
         # First, figure out which quote character predominates in the module
         for tok_type, token, _, _, _ in tokens:
-            if sys.version_info >= (3, 12):
-                # pylint: disable=no-member,useless-suppression
-                match tok_type:
-                    case tokenize.FSTRING_START:
-                        inside_fstring = True
-                    case tokenize.FSTRING_END:
-                        inside_fstring = False
-
-                if inside_fstring and not target_py312:
-                    # skip analysis of f-string contents
-                    continue
-
             if tok_type == tokenize.STRING and _is_quote_delimiter_chosen_freely(token):
                 string_delimiters[_get_quote_delimiter(token)] += 1
 
@@ -889,50 +812,35 @@ class StringConstantChecker(BaseTokenChecker, BaseRawFileChecker):
             token_index = (elt.lineno, elt.col_offset)
             if token_index not in self.string_tokens:
                 # This may happen with Latin1 encoding
-                # cf. https://github.com/pylint-dev/pylint/issues/2610
+                # cf. https://github.com/PyCQA/pylint/issues/2610
                 continue
-            matching_token, token = self.string_tokens[token_index]
-            # The AST Const combines the values of all concatenated literals.
-            if matching_token == elt.value:
-                continue
-            while (
-                next_token := self._next_string_tokens.get(token)
-            ) is not None and next_token.start[0] <= elt.tolineno:
-                # A raw string concatenated with a non-raw one (or vice versa)
-                # cannot be merged into a single literal, so the concatenation
-                # is deliberate rather than a forgotten comma.
-                if _is_raw_string_token(token.string) == _is_raw_string_token(
-                    next_token.string
-                ) and (
-                    next_token.start[0] == token.start[0]
-                    or (
-                        self.linter.config.check_str_concat_over_line_jumps
-                        # Allow implicitly concatenated strings in parens.
-                        # See https://github.com/pylint-dev/pylint/issues/8552.
-                        and not self._parenthesized_string_tokens.get(token_index)
-                    )
+            matching_token, next_token = self.string_tokens[token_index]
+            # We detect string concatenation: the AST Const is the
+            # combination of 2 string tokens
+            if matching_token != elt.value and next_token is not None:
+                if next_token.type == tokenize.STRING and (
+                    next_token.start[0] == elt.lineno
+                    or self.linter.config.check_str_concat_over_line_jumps
                 ):
                     self.add_message(
                         "implicit-str-concat",
-                        line=token.start[0],
+                        line=elt.lineno,
                         args=(iterable_type,),
                         confidence=HIGH,
                     )
-                    break
-                token = next_token
 
     def process_string_token(self, token: str, start_row: int, start_col: int) -> None:
         quote_char = None
-        for _index, char in enumerate(token):
+        index = None
+        for index, char in enumerate(token):
             if char in "'\"":
                 quote_char = char
                 break
         if quote_char is None:
             return
-        # pylint: disable=undefined-loop-variable
-        prefix = token[:_index].lower()  # markers like u, b, r.
-        after_prefix = token[_index:]
-        # pylint: enable=undefined-loop-variable
+
+        prefix = token[:index].lower()  # markers like u, b, r.
+        after_prefix = token[index:]
         # Chop off quotes
         quote_length = (
             3 if after_prefix[:3] == after_prefix[-3:] == 3 * quote_char else 1
@@ -1045,20 +953,6 @@ def str_eval(token: str) -> str:
     if token[0:3] in {'"""', "'''"}:
         return token[3:-3]
     return token[1:-1]
-
-
-def _is_raw_string_token(token: str) -> bool:
-    """Return whether a string token is a raw string (has an ``r``/``R`` prefix).
-
-    Only the prefix markers that precede the opening quote are inspected, e.g.
-    ``r"foo"`` and ``Rb"foo"`` are raw while ``"foo"`` and ``f"foo"`` are not.
-    """
-    for char in token:
-        if char in "'\"":
-            break
-        if char in "rR":
-            return True
-    return False
 
 
 def _is_long_string(string_token: str) -> bool:

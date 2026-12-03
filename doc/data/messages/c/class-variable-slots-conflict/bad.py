@@ -1,6 +1,5 @@
 class Person:
-    # +1: [class-variable-slots-conflict, class-variable-slots-conflict, class-variable-slots-conflict]
-    __slots__ = ("age", "name", "say_hi")
+    __slots__ = ("age", "name", "say_hi",)  # [class-variable-slots-conflict, class-variable-slots-conflict, class-variable-slots-conflict]
     name = None
 
     def __init__(self, age, name):

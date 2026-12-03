@@ -1,9 +1,9 @@
 """Test for special methods implemented incorrectly."""
 
 # pylint: disable=missing-docstring, unused-argument, too-few-public-methods
-# pylint: disable=invalid-name,too-many-arguments,bad-staticmethod-argument
+# pylint: disable=invalid-name,too-many-arguments,bad-staticmethod-argument, useless-object-inheritance
 
-class Invalid:
+class Invalid(object):
 
     def __enter__(self, other): # [unexpected-special-method-signature]
         pass
@@ -34,19 +34,19 @@ class Invalid:
         pass
 
 
-class FirstBadContextManager:
+class FirstBadContextManager(object):
     def __enter__(self):
         return self
     def __exit__(self, exc_type): # [unexpected-special-method-signature]
         pass
 
-class SecondBadContextManager:
+class SecondBadContextManager(object):
     def __enter__(self):
         return self
     def __exit__(self, exc_type, value, tb, stack): # [unexpected-special-method-signature]
         pass
 
-class ThirdBadContextManager:
+class ThirdBadContextManager(object):
     def __enter__(self):
         return self
 
@@ -55,7 +55,7 @@ class ThirdBadContextManager:
         pass
 
 
-class Async:
+class Async(object):
 
     def __aiter__(self, extra): # [unexpected-special-method-signature]
         pass
@@ -69,12 +69,11 @@ class Async:
         pass
 
 
-class Valid:
+class Valid(object):
 
     def __new__(cls, test, multiple, args):
         pass
 
-    # pylint: disable-next=too-many-positional-arguments
     def __init__(self, this, can, have, multiple, args, as_well):
         pass
 
@@ -109,19 +108,19 @@ class Valid:
         pass
 
 
-class FirstGoodContextManager:
+class FirstGoodContextManager(object):
     def __enter__(self):
         return self
     def __exit__(self, exc_type, value, tb):
         pass
 
-class SecondGoodContextManager:
+class SecondGoodContextManager(object):
     def __enter__(self):
         return self
     def __exit__(self, exc_type=None, value=None, tb=None):
         pass
 
-class ThirdGoodContextManager:
+class ThirdGoodContextManager(object):
     def __enter__(self):
         return self
     def __exit__(self, exc_type, *args):
@@ -129,7 +128,7 @@ class ThirdGoodContextManager:
 
 
 # unexpected-special-method-signature
-# https://github.com/pylint-dev/pylint/issues/6644
+# https://github.com/PyCQA/pylint/issues/6644
 class Philosopher:
     def __init_subclass__(cls, default_name, **kwargs):
         super().__init_subclass__(**kwargs)

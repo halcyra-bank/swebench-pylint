@@ -1,4 +1,4 @@
-# pylint: disable=unused-argument, missing-docstring, line-too-long, too-few-public-methods
+# pylint: disable=unused-argument, missing-docstring, line-too-long, useless-object-inheritance, too-few-public-methods
 import enum
 
 
@@ -27,7 +27,7 @@ class Banana(Fruit):
     def eat_with_condiment(self, fruit_name: str, condiment: Condiment, error: str): # [arguments-differ]
         print(f"Eating a fruit named {fruit_name} with {condiment}")
 
-class Parent:
+class Parent(object):
 
     def test(self, arg):
         return arg + 1
@@ -51,7 +51,7 @@ class Child2(Parent):
     def kwargs_test(self, *, var1, kw2): #[arguments-differ]
         print(f"keyword parameters are {var1} and {kw2}.")
 
-class ParentDefaults:
+class ParentDefaults(object):
 
     def test1(self, arg, barg):
         print(f"Argument values are {arg} and {barg}")
@@ -74,7 +74,7 @@ class ChildDefaults(ParentDefaults):
         print(f"arguments: {arg2}")
 
 # Check for crash on method definitions not at top level of class
-# https://github.com/pylint-dev/pylint/issues/5648
+# https://github.com/PyCQA/pylint/issues/5648
 class FruitConditional:
 
     define_eat = True
@@ -98,19 +98,3 @@ class FruitOverrideConditional(FruitConditional):
         if override_condiment:
             def eat_with_condiment(self, fruit_name: str, condiment: Condiment, error: str): # [arguments-differ]
                 print(f"Eating a fruit named {fruit_name} with {condiment}")
-
-
-# Positional-only parameters cannot be passed by keyword, so renaming them is safe.
-class PosonlyParent:
-    def match(self, value, /):
-        return value
-
-
-class PosonlyRenamedToRegular(PosonlyParent):
-    def match(self, path):
-        return path
-
-
-class PosonlyRenamedToPosonly(PosonlyParent):
-    def match(self, path, /):
-        return path
