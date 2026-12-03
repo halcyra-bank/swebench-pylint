@@ -1,9 +1,8 @@
-# pylint: disable=missing-docstring, multiple-statements, import-outside-toplevel
-# pylint: disable=too-few-public-methods, bare-except, broad-except, invalid-name
-# pylint: disable=using-constant-test, import-error, global-variable-not-assigned, unnecessary-comprehension
-# pylint: disable=unnecessary-lambda-assignment, use-yield-from
+# pylint: disable=missing-docstring, multiple-statements, useless-object-inheritance,import-outside-toplevel
+# pylint: disable=too-few-public-methods, no-init, no-self-use,bare-except,broad-except, import-error
+from __future__ import print_function
 
-
+# pylint: disable=wrong-import-position
 from typing import TYPE_CHECKING
 
 DEFINED = 1
@@ -25,7 +24,7 @@ DEFINED[__revision__] = OTHER = 'move this is astroid test'
 OTHER += '$'
 
 def bad_default(var, default=unknown2):  # [undefined-variable]
-    """function with default arg's value set to an nonexistent name"""
+    """function with defaut arg's value set to an unexistant name"""
     print(var, default)
     print(xxxx)  # [undefined-variable]
     augvar += 1  # [undefined-variable]
@@ -35,7 +34,7 @@ LMBD = lambda x, y=doesnotexist: x+y  # [undefined-variable]
 LMBD2 = lambda x, y: x+z  # [undefined-variable]
 
 try:
-    POUET # [used-before-assignment]
+    POUET # don't catch me
 except NameError:
     POUET = 'something'
 
@@ -45,7 +44,7 @@ except Exception: # pylint:disable = broad-except
     POUETT = 'something'
 
 try:
-    POUETTT # [used-before-assignment]
+    POUETTT # don't catch me
 except: # pylint:disable = bare-except
     POUETTT = 'something'
 
@@ -104,7 +103,7 @@ class TestClass(Ancestor):  # [used-before-assignment]
         """
         class UsingBeforeDefinition(Empty):  # [used-before-assignment]
             """ uses Empty before definition """
-        class Empty:
+        class Empty(object):
             """ no op """
         return UsingBeforeDefinition
 
@@ -114,11 +113,11 @@ class TestClass(Ancestor):  # [used-before-assignment]
             """ no op """
         return MissingAncestor1
 
-class Self:
+class Self(object):
     """ Detect when using the same name inside the class scope. """
     obj = Self # [undefined-variable]
 
-class Self1:
+class Self1(object):
     """ No error should be raised here. """
 
     def test(self):
@@ -126,17 +125,17 @@ class Self1:
         return Self1
 
 
-class Ancestor:
+class Ancestor(object):
     """ No op """
 
-class Ancestor1:
+class Ancestor1(object):
     """ No op """
 
 NANA = BAT # [undefined-variable]
-del BAT  # [undefined-variable]
+del BAT
 
 
-class KeywordArgument:
+class KeywordArgument(object):
     """Test keyword arguments."""
 
     enable = True
@@ -184,11 +183,11 @@ def test_conditional_comprehension():
     return my_methods
 
 
-class MyError:
+class MyError(object):
     pass
 
 
-class MyClass:
+class MyClass(object):
     class MyError(MyError):
         pass
 
@@ -203,7 +202,7 @@ def dec(inp):
 # referencing parent class do not raise undefined variable
 # because at the time of their calling, the class name will
 # be populated
-# See https://github.com/pylint-dev/pylint/issues/704
+# See https://github.com/PyCQA/pylint/issues/704
 class LambdaClass:
     myattr = 1
     mylambda = lambda: LambdaClass.myattr
@@ -252,7 +251,7 @@ if TYPE_CHECKING:
     from datetime import datetime
 
 
-def func_should_fail(_dt: datetime):  # <3.14:[used-before-assignment]
+def func_should_fail(_dt: datetime):  # [used-before-assignment]
     pass
 
 
@@ -267,24 +266,15 @@ if TYPE_CHECKING:
 if TYPE_CHECKING:
     from collections import Counter
     from collections import OrderedDict
-    from collections import defaultdict
-    from collections import UserDict
 else:
     Counter = object
     OrderedDict = object
-    def defaultdict():
-        return {}
-    class UserDict(dict):
-        pass
 
 
 def tick(counter: Counter, name: str, dictionary: OrderedDict) -> OrderedDict:
     counter[name] += 1
     return dictionary
 
-defaultdict()
-
-UserDict()
 
 # pylint: disable=unused-argument
 def not_using_loop_variable_accordingly(iterator):
@@ -298,12 +288,6 @@ class DunderClass:
         # This name is not defined in the AST but it's present at runtime
         return __class__
 
-    # It is also present in inner methods
-    def method_two(self):
-        def inner_method():
-            return __class__
-
-        inner_method()
 
 def undefined_annotation(a:x): # [undefined-variable]
     if x == 2: # [used-before-assignment]
@@ -344,43 +328,3 @@ def decorated3(x):
 @decorator(x * x * y for x in range(3))  # [undefined-variable]
 def decorated4(x):
     print(x)
-
-
-# https://github.com/pylint-dev/pylint/issues/5111
-# AssignAttr in orelse block of 'TYPE_CHECKING' shouldn't crash
-# Name being assigned must be imported in orelse block
-if TYPE_CHECKING:
-    pass
-else:
-    from types import GenericAlias
-    object().__class_getitem__ = classmethod(GenericAlias)
-
-
-GLOBAL_VAR: int
-GLOBAL_VAR_TWO: int
-
-def global_var_mixed_assignment():
-    """One global variable never gets assigned a value"""
-    global GLOBAL_VAR
-    print(GLOBAL_VAR) # [undefined-variable]
-    global GLOBAL_VAR_TWO
-    print(GLOBAL_VAR_TWO)
-
-GLOBAL_VAR_TWO = 2
-
-
-GLOBAL_VAR: int
-GLOBAL_VAR_TWO: int
-
-
-class RepeatedReturnAnnotations:
-    def x(self, o: RepeatedReturnAnnotations) -> bool:  # <3.14:[undefined-variable]
-        pass
-    def y(self) -> RepeatedReturnAnnotations:  # <3.14:[undefined-variable]
-        pass
-    def z(self) -> RepeatedReturnAnnotations:  # <3.14:[undefined-variable]
-        pass
-
-class A:
-    def say_hello(self) -> __module__:  # <3.14:[undefined-variable]
-        ...

@@ -1,9 +1,9 @@
 """Check non-iterators returned by __iter__ """
 
-# pylint: disable=too-few-public-methods, missing-docstring, consider-using-with, import-error, use-yield-from
-from uninferable import UNINFERABLE
+# pylint: disable=too-few-public-methods, missing-docstring, no-self-use, useless-object-inheritance, consider-using-with
 
-class FirstGoodIterator:
+
+class FirstGoodIterator(object):
     """ yields in iterator. """
 
     def __iter__(self):
@@ -11,7 +11,7 @@ class FirstGoodIterator:
             yield index
 
 
-class SecondGoodIterator:
+class SecondGoodIterator(object):
     """ __iter__ and next """
 
     def __iter__(self):
@@ -26,14 +26,14 @@ class SecondGoodIterator:
         return 1
 
 
-class ThirdGoodIterator:
+class ThirdGoodIterator(object):
     """ Returns other iterator, not the current instance """
 
     def __iter__(self):
         return SecondGoodIterator()
 
 
-class FourthGoodIterator:
+class FourthGoodIterator(object):
     """ __iter__ returns iter(...) """
 
     def __iter__(self):
@@ -48,18 +48,18 @@ class IteratorMetaclass(type):
         return 2
 
 
-class IteratorClass(metaclass=IteratorMetaclass):
+class IteratorClass(object, metaclass=IteratorMetaclass):
     """Iterable through the metaclass."""
 
 
-class FifthGoodIterator:
+class FifthGoodIterator(object):
     """__iter__ returns a class which uses an iterator-metaclass."""
 
     def __iter__(self):
         return IteratorClass
 
 
-class FileBasedIterator:
+class FileBasedIterator(object):
     def __init__(self, path):
         self.path = path
         self.file = None
@@ -68,40 +68,34 @@ class FileBasedIterator:
         if self.file is not None:
             self.file.close()
         self.file = open(self.path, encoding="utf-8")
-        # self file has two inferred values: None and <instance of 'file'>
+        # self file has two infered values: None and <instance of 'file'>
         # we don't want to emit error in this case
         return self.file
 
 
-class FirstBadIterator:
+class FirstBadIterator(object):
     """ __iter__ returns a list """
 
     def __iter__(self):  # [non-iterator-returned]
         return []
 
 
-class SecondBadIterator:
+class SecondBadIterator(object):
     """ __iter__ without next """
 
     def __iter__(self):  # [non-iterator-returned]
         return self
 
 
-class ThirdBadIterator:
+class ThirdBadIterator(object):
     """ __iter__ returns an instance of another non-iterator """
 
     def __iter__(self):  # [non-iterator-returned]
         return SecondBadIterator()
 
 
-class FourthBadIterator:
+class FourthBadIterator(object):
     """__iter__ returns a class."""
 
     def __iter__(self):  # [non-iterator-returned]
         return ThirdBadIterator
-
-class SixthGoodIterator:
-    """__iter__ returns Uninferable."""
-
-    def __iter__(self):
-        return UNINFERABLE

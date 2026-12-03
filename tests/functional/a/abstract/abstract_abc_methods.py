@@ -1,9 +1,9 @@
 """ This should not warn about `prop` being abstract in Child """
-# pylint: disable=too-few-public-methods
+# pylint: disable=too-few-public-methods, no-absolute-import,metaclass-assignment, useless-object-inheritance
 
 import abc
 
-class Parent:
+class Parent(object):
     """Abstract Base Class """
     __metaclass__ = abc.ABCMeta
 

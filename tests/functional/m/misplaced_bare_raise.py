@@ -1,6 +1,5 @@
 # pylint: disable=missing-docstring, broad-except, unreachable, try-except-raise, raise-missing-from
-# pylint: disable=unused-variable, too-few-public-methods, invalid-name
-# pylint: disable=comparison-of-constants
+# pylint: disable=unused-variable, too-few-public-methods, invalid-name, useless-object-inheritance
 
 try:
     raise # [misplaced-bare-raise]
@@ -12,6 +11,7 @@ try:
 except Exception:
     raise
 
+# pylint: disable=misplaced-comparison-constant
 try:
     pass
 except Exception:
@@ -49,7 +49,7 @@ finally:
     raise # [misplaced-bare-raise]
 
 
-class A:
+class A(object):
     try:
         pass
     except Exception:
@@ -68,7 +68,7 @@ if exc:
     raise # [misplaced-bare-raise]
 
 # Don't emit if we're in ``__exit__``.
-class ContextManager:
+class ContextManager(object):
     def __enter__(self):
         return self
     def __exit__(self, *args):

@@ -1,11 +1,8 @@
-# pylint: disable=missing-docstring,using-constant-test
+# pylint: disable=no-self-use,missing-docstring,using-constant-test, useless-object-inheritance
 # pylint: disable=unused-import,wrong-import-position,reimported, unnecessary-pass
 from __future__ import division
-
-from typing import Callable
-
 __revision__ = ''
-class AAAA:
+class AAAA(object):
     """docstring"""
     def __init__(self):
         pass
@@ -18,7 +15,7 @@ class AAAA:
     def method2(self): # [function-redefined]
         """docstring"""
 
-class AAAA: # [function-redefined]
+class AAAA(object): # [function-redefined]
     """docstring"""
     def __init__(self):
         pass
@@ -80,7 +77,7 @@ def dummy_func():
     """First dummy function"""
     pass
 
-def dummy_func2():
+def dummy_func():
     """Second dummy function, don't emit function-redefined message
     because of the dummy name"""
     pass
@@ -121,8 +118,3 @@ def func(callback1=None, callback2=None):
         def callback2():
             return 24
     return callback1(), callback2()
-
-do_something: Callable[[], int]
-
-def do_something() -> int:
-    return 1

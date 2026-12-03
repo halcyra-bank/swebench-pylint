@@ -1,4 +1,4 @@
-""" Test that superfluous else continue are detected. """
+""" Test that superfluous else return are detected. """
 
 # pylint:disable=invalid-name,missing-docstring,unused-variable
 

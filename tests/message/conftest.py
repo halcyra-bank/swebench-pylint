@@ -1,18 +1,12 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
-
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
 # pylint: disable=redefined-outer-name
 
-from __future__ import annotations
-
-from collections.abc import ValuesView
 
 import pytest
 
 from pylint.checkers import BaseChecker
-from pylint.lint.pylinter import PyLinter
-from pylint.message import MessageDefinition, MessageDefinitionStore, MessageIdStore
+from pylint.message import MessageDefinitionStore, MessageIdStore
 
 
 @pytest.fixture
@@ -26,18 +20,15 @@ def symbol():
 
 
 @pytest.fixture
-def empty_store() -> MessageDefinitionStore:
+def empty_store():
     return MessageDefinitionStore()
 
 
 @pytest.fixture
-def store() -> MessageDefinitionStore:
+def store():
     store_ = MessageDefinitionStore()
 
     class Checker(BaseChecker):
-        def __init__(self) -> None:
-            super().__init__(PyLinter())
-
         name = "achecker"
         msgs = {
             "W1234": (
@@ -59,12 +50,12 @@ def store() -> MessageDefinitionStore:
 
 
 @pytest.fixture
-def message_definitions(store: MessageDefinitionStore) -> ValuesView[MessageDefinition]:
+def message_definitions(store):
     return store.messages
 
 
 @pytest.fixture
-def msgids() -> dict[str, str]:
+def msgids():
     return {
         "W1234": "warning-symbol",
         "W1235": "warning-symbol-two",
@@ -74,12 +65,12 @@ def msgids() -> dict[str, str]:
 
 
 @pytest.fixture
-def empty_msgid_store() -> MessageIdStore:
+def empty_msgid_store():
     return MessageIdStore()
 
 
 @pytest.fixture
-def msgid_store(msgids: dict[str, str]) -> MessageIdStore:
+def msgid_store(msgids):
     msgid_store = MessageIdStore()
     for msgid, symbol in msgids.items():
         msgid_store.add_msgid_and_symbol(msgid, symbol)

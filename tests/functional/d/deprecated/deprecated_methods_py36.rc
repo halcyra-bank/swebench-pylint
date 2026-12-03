@@ -1,2 +1,2 @@
 [testoptions]
-max_pyver=3.15
+min_pyver=3.6

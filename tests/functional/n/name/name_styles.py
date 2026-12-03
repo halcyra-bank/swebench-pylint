@@ -1,6 +1,6 @@
 """Test for the invalid-name warning."""
-# pylint: disable=unnecessary-pass, unnecessary-comprehension, unused-private-member
-# pylint: disable=unnecessary-lambda-assignment
+# pylint: disable=no-absolute-import, useless-object-inheritance, unnecessary-pass, unnecessary-comprehension, unused-private-member
+from __future__ import print_function
 import abc
 import collections
 import typing
@@ -27,11 +27,11 @@ def no_nested_args(arg1, arg21, arg22):
     print(arg1, arg21, arg22)
 
 
-class bad_class_name:  # [invalid-name]
+class bad_class_name(object):  # [invalid-name]
     """Class with a bad name."""
 
 
-class CorrectClassName:
+class CorrectClassName(object):
     """Class with a good name."""
 
     def __init__(self):
@@ -74,7 +74,7 @@ V = [WHAT_Ever_inListComp for WHAT_Ever_inListComp in GOOD_CONST_NAME]
 def class_builder():
     """Function returning a class object."""
 
-    class EmbeddedClass:
+    class EmbeddedClass(object):
         """Useless class."""
 
     return EmbeddedClass
@@ -94,12 +94,12 @@ NOT_CORRECT = CorrectClassName  # [invalid-name]
 def test_globals():
     """Names in global statements are also checked."""
     global NOT_CORRECT
-    global AlsoCorrect
+    global AlsoCorrect  # [invalid-name]
     NOT_CORRECT = 1
     AlsoCorrect = 2
 
 
-class FooClass:
+class FooClass(object):
     """A test case for property names.
 
     Since by default, the regex for attributes is the same as the one
@@ -138,11 +138,9 @@ def _private_scope_function_with_long_descriptive_name():
     return 12
 
 LONG_CONSTANT_NAME_IN_PUBLIC_SCOPE_ARE_OKAY = True
+# We don't emit for non-const nodes
 good_name_for_funcs = lambda: None
-BAD_NAME_FOR_FUNCS = lambda: None  # [invalid-name]
-# Non-consts can pass either the variable or const regexes at module-level.
 good_name_for_lists = [1, 2, 3]
-ALSO_GOOD_FOR_LISTS = [1, 2, 3]
 
 class _AnExceptionalExceptionThatOccursVeryVeryRarely(Exception):
     """A very exceptional exception with a nice descriptive name"""

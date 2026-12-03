@@ -1,124 +1,102 @@
+# Copyright (c) 2006-2015 LOGILAB S.A. (Paris, FRANCE) <contact@logilab.fr>
+# Copyright (c) 2012-2014 Google, Inc.
+# Copyright (c) 2013 buck@yelp.com <buck@yelp.com>
+# Copyright (c) 2014-2020 Claudiu Popa <pcmanticore@gmail.com>
+# Copyright (c) 2014 Brett Cannon <brett@python.org>
+# Copyright (c) 2014 Arun Persaud <arun@nubati.net>
+# Copyright (c) 2015-2016 Moises Lopez <moylop260@vauxoo.com>
+# Copyright (c) 2015 Dmitry Pribysh <dmand@yandex.ru>
+# Copyright (c) 2015 Cezar <celnazli@bitdefender.com>
+# Copyright (c) 2015 Florian Bruhin <me@the-compiler.org>
+# Copyright (c) 2015 Noam Yorav-Raphael <noamraph@gmail.com>
+# Copyright (c) 2015 James Morgensen <james.morgensen@gmail.com>
+# Copyright (c) 2015 Ionel Cristian Maries <contact@ionelmc.ro>
+# Copyright (c) 2016 Jared Garst <cultofjared@gmail.com>
+# Copyright (c) 2016 Maik Röder <maikroeder@gmail.com>
+# Copyright (c) 2016 Glenn Matthews <glenn@e-dad.net>
+# Copyright (c) 2016 Ashley Whetter <ashley@awhetter.co.uk>
+# Copyright (c) 2017, 2020 hippo91 <guillaume.peillex@gmail.com>
+# Copyright (c) 2017 Michka Popoff <michkapopoff@gmail.com>
+# Copyright (c) 2017 Łukasz Rogalski <rogalski.91@gmail.com>
+# Copyright (c) 2017 Erik Wright <erik.wright@shopify.com>
+# Copyright (c) 2018 Lucas Cimon <lucas.cimon@gmail.com>
+# Copyright (c) 2018 Hornwitser <github@hornwitser.no>
+# Copyright (c) 2018 ssolanki <sushobhitsolanki@gmail.com>
+# Copyright (c) 2018 Natalie Serebryakova <natalie.serebryakova@Natalies-MacBook-Pro.local>
+# Copyright (c) 2018 Mike Frysinger <vapier@gmail.com>
+# Copyright (c) 2018 Sushobhit <31987769+sushobhit27@users.noreply.github.com>
+# Copyright (c) 2018 Marianna Polatoglou <mpolatoglou@bloomberg.net>
+# Copyright (c) 2019-2021 Pierre Sassoulas <pierre.sassoulas@gmail.com>
+# Copyright (c) 2019 Nick Drozd <nicholasdrozd@gmail.com>
+# Copyright (c) 2019 Hugo van Kemenade <hugovk@users.noreply.github.com>
+# Copyright (c) 2019 Nick Smith <clickthisnick@users.noreply.github.com>
+# Copyright (c) 2019 Paul Renvoisé <renvoisepaul@gmail.com>
+# Copyright (c) 2020 Peter Kolbus <peter.kolbus@gmail.com>
+# Copyright (c) 2020 Damien Baty <damien.baty@polyconseil.fr>
+# Copyright (c) 2020 Anthony Sottile <asottile@umich.edu>
+# Copyright (c) 2021 Marc Mueller <30130371+cdce8p@users.noreply.github.com>
+# Copyright (c) 2021 Will Shanks <wsha@posteo.net>
+# Copyright (c) 2021 Matus Valo <matusvalo@users.noreply.github.com>
+# Copyright (c) 2021 yushao2 <36848472+yushao2@users.noreply.github.com>
+# Copyright (c) 2021 Andrew Howe <howeaj@users.noreply.github.com>
+
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
 
-"""Imports checkers for Python code."""
-
-from __future__ import annotations
+"""imports checkers for Python code"""
 
 import collections
 import copy
 import os
 import sys
-from collections import defaultdict
-from collections.abc import ItemsView, Sequence
-from functools import cached_property
-from typing import TYPE_CHECKING, Any
-
-if TYPE_CHECKING:
-    import isort
+from distutils import sysconfig
+from typing import Dict, List, Set, Union
 
 import astroid
-import astroid.modutils
-from astroid import nodes
-from astroid.nodes._base_nodes import ImportNode
 
 from pylint.checkers import BaseChecker, DeprecatedMixin
 from pylint.checkers.utils import (
+    check_messages,
     get_import_name,
-    in_type_checking_block,
     is_from_fallback_block,
-    is_module_ignored,
-    is_platform_guard,
-    is_sys_guard,
+    is_node_in_guarded_import_block,
     node_ignores_exception,
 )
-from pylint.constants import MAX_NUMBER_OF_IMPORT_SHOWN
 from pylint.exceptions import EmptyReportError
 from pylint.graph import DotBackend, get_cycles
-from pylint.interfaces import HIGH
-from pylint.reporters.ureports.nodes import Paragraph, Section, VerbatimText
-from pylint.typing import MessageDefinitionTuple
-from pylint.utils.linterstats import LinterStats
-
-if TYPE_CHECKING:
-    from pylint.lint import PyLinter
+from pylint.interfaces import IAstroidChecker
+from pylint.reporters.ureports.nodes import Paragraph, VerbatimText, VNode
+from pylint.utils import IsortDriver, get_global_option
 
 
-# The dictionary with Any should actually be a _ImportTree again
-# but mypy doesn't support recursive types yet
-_ImportTree = dict[str, list[dict[str, Any]] | list[str]]
+def _qualified_names(modname):
+    """Split the names of the given module into subparts
 
-DEPRECATED_MODULES = {
-    (0, 0, 0): {"tkinter.tix", "fpectl"},
-    (3, 3, 0): {"xml.etree.cElementTree"},
-    (3, 4, 0): {"imp"},
-    (3, 5, 0): {"formatter"},
-    (3, 6, 0): {"asynchat", "asyncore", "smtpd"},
-    (3, 7, 0): {"macpath"},
-    (3, 9, 0): {"lib2to3", "parser", "symbol", "binhex"},
-    (3, 10, 0): {"distutils", "typing.io", "typing.re"},
-    (3, 11, 0): {
-        "aifc",
-        "audioop",
-        "cgi",
-        "cgitb",
-        "chunk",
-        "crypt",
-        "imghdr",
-        "msilib",
-        "mailcap",
-        "nis",
-        "nntplib",
-        "ossaudiodev",
-        "pipes",
-        "sndhdr",
-        "spwd",
-        "sunau",
-        "sre_compile",
-        "sre_constants",
-        "sre_parse",
-        "telnetlib",
-        "uu",
-        "xdrlib",
-    },
-    (3, 14, 0): {"nturl2path"},
-    (3, 15, 0): {"profile"},
-}
+    For example,
+        _qualified_names('pylint.checkers.ImportsChecker')
+    returns
+        ['pylint', 'pylint.checkers', 'pylint.checkers.ImportsChecker']
+    """
+    names = modname.split(".")
+    return [".".join(names[0 : i + 1]) for i in range(len(names))]
 
 
-def _get_first_import(
-    node: ImportNode,
-    context: nodes.LocalsDictNodeNG,
-    name: str,
-    base: str | None,
-    level: int | None,
-    alias: str | None,
-) -> tuple[nodes.Import | nodes.ImportFrom | None, str | None]:
-    """Return the node where [base.]<name> is imported or None if not found."""
+def _get_first_import(node, context, name, base, level, alias):
+    """return the node where [base.]<name> is imported or None if not found"""
     fullname = f"{base}.{name}" if base else name
 
     first = None
     found = False
-    msg = "reimported"
-
     for first in context.body:
         if first is node:
             continue
         if first.scope() is node.scope() and first.fromlineno > node.fromlineno:
             continue
-        if isinstance(first, nodes.Import):
+        if isinstance(first, astroid.Import):
             if any(fullname == iname[0] for iname in first.names):
                 found = True
                 break
-            for imported_name, imported_alias in first.names:
-                if not imported_alias and imported_name == alias:
-                    found = True
-                    msg = "shadowed-import"
-                    break
-            if found:
-                break
-        elif isinstance(first, nodes.ImportFrom):
+        elif isinstance(first, astroid.ImportFrom):
             if level == first.level:
                 for imported_name, imported_alias in first.names:
                     if fullname == f"{first.modname}.{imported_name}":
@@ -131,30 +109,21 @@ def _get_first_import(
                     ):
                         found = True
                         break
-                    if not imported_alias and imported_name == alias:
-                        found = True
-                        msg = "shadowed-import"
-                        break
                 if found:
                     break
     if found and not astroid.are_exclusive(first, node):
-        return first, msg
-    return None, None
+        return first
+    return None
 
 
-def _ignore_import_failure(
-    node: ImportNode,
-    modname: str,
-    ignored_modules: Sequence[str],
-) -> bool:
-    if is_module_ignored(modname, ignored_modules):
-        return True
+def _ignore_import_failure(node, modname, ignored_modules):
+    for submodule in _qualified_names(modname):
+        if submodule in ignored_modules:
+            return True
 
-    # Ignore import failure if part of guarded import block
-    # I.e. `sys.version_info` or `typing.TYPE_CHECKING`
-    if in_type_checking_block(node):
-        return True
-    if isinstance(node.parent, nodes.If) and is_sys_guard(node.parent):
+    if is_node_in_guarded_import_block(node):
+        # Ignore import failure if part of guarded import block
+        # I.e. `sys.version_info` or `typing.TYPE_CHECKING`
         return True
 
     return node_ignores_exception(node, ImportError)
@@ -163,73 +132,71 @@ def _ignore_import_failure(
 # utilities to represents import dependencies as tree and dot graph ###########
 
 
-def _make_tree_defs(mod_files_list: ItemsView[str, set[str]]) -> _ImportTree:
-    """Get a list of 2-uple (module, list_of_files_which_import_this_module),
-    it will return a dictionary to represent this as a tree.
+def _make_tree_defs(mod_files_list):
+    """get a list of 2-uple (module, list_of_files_which_import_this_module),
+    it will return a dictionary to represent this as a tree
     """
-    tree_defs: _ImportTree = {}
+    tree_defs = {}
     for mod, files in mod_files_list:
-        node: list[_ImportTree | list[str]] = [tree_defs, []]
+        node = (tree_defs, ())
         for prefix in mod.split("."):
-            assert isinstance(node[0], dict)
-            node = node[0].setdefault(prefix, ({}, []))  # type: ignore[arg-type,assignment]
-        assert isinstance(node[1], list)
-        node[1].extend(files)
+            node = node[0].setdefault(prefix, [{}, []])
+        node[1] += files
     return tree_defs
 
 
-def _repr_tree_defs(data: _ImportTree, indent_str: str | None = None) -> str:
-    """Return a string which represents imports as a tree."""
+def _repr_tree_defs(data, indent_str=None):
+    """return a string which represents imports as a tree"""
     lines = []
-    nodes_items = data.items()
-    for i, (mod, (sub, files)) in enumerate(sorted(nodes_items, key=lambda x: x[0])):
-        files_list = "" if not files else f"({','.join(sorted(files))})"
+    nodes = data.items()
+    for i, (mod, (sub, files)) in enumerate(sorted(nodes, key=lambda x: x[0])):
+        if not files:
+            files = ""
+        else:
+            files = "(%s)" % ",".join(sorted(files))
         if indent_str is None:
-            lines.append(f"{mod} {files_list}")
+            lines.append(f"{mod} {files}")
             sub_indent_str = "  "
         else:
-            lines.append(rf"{indent_str}\-{mod} {files_list}")
-            if i == len(nodes_items) - 1:
-                sub_indent_str = f"{indent_str}  "
+            lines.append(fr"{indent_str}\-{mod} {files}")
+            if i == len(nodes) - 1:
+                sub_indent_str = "%s  " % indent_str
             else:
-                sub_indent_str = f"{indent_str}| "
-        if sub and isinstance(sub, dict):
+                sub_indent_str = "%s| " % indent_str
+        if sub:
             lines.append(_repr_tree_defs(sub, sub_indent_str))
     return "\n".join(lines)
 
 
-def _dependencies_graph(filename: str, dep_info: dict[str, set[str]]) -> str:
-    """Write dependencies as a dot (graphviz) file."""
+def _dependencies_graph(filename: str, dep_info: Dict[str, List[str]]) -> str:
+    """write dependencies as a dot (graphviz) file"""
     done = {}
     printer = DotBackend(os.path.splitext(os.path.basename(filename))[0], rankdir="LR")
     printer.emit('URL="." node[shape="box"]')
     for modname, dependencies in sorted(dep_info.items()):
-        sorted_dependencies = sorted(dependencies)
         done[modname] = 1
         printer.emit_node(modname)
-        for depmodname in sorted_dependencies:
+        for depmodname in dependencies:
             if depmodname not in done:
                 done[depmodname] = 1
                 printer.emit_node(depmodname)
     for depmodname, dependencies in sorted(dep_info.items()):
-        for modname in sorted(dependencies):
+        for modname in dependencies:
             printer.emit_edge(modname, depmodname)
     return printer.generate(filename)
 
 
-def _make_graph(
-    filename: str, dep_info: dict[str, set[str]], sect: Section, gtype: str
-) -> None:
-    """Generate a dependencies graph and add some information about it in the
-    report's section.
+def _make_graph(filename: str, dep_info: Dict[str, List[str]], sect: VNode, gtype: str):
+    """generate a dependencies graph and add some information about it in the
+    report's section
     """
     outputfile = _dependencies_graph(filename, dep_info)
-    sect.append(Paragraph((f"{gtype}imports graph has been written to {outputfile}",)))
+    sect.append(Paragraph(f"{gtype}imports graph has been written to {outputfile}"))
 
 
 # the import checker itself ###################################################
 
-MSGS: dict[str, MessageDefinitionTuple] = {
+MSGS = {
     "E0401": (
         "Unable to import %s",
         "import-error",
@@ -242,14 +209,6 @@ MSGS: dict[str, MessageDefinitionTuple] = {
         "Used when a relative import tries to access too many levels "
         "in the current package.",
     ),
-    "E0403": (
-        "Lazy import is not allowed %s",
-        "invalid-lazy-import",
-        "Emitted when a PEP 810 ``lazy`` import is used where Python forbids "
-        "it: inside a function, a class body or a ``try`` statement, or as a "
-        "wildcard import. This is a SyntaxError.",
-        {"minversion": (3, 15)},
-    ),
     "R0401": (
         "Cyclic import (%s)",
         "cyclic-import",
@@ -259,19 +218,24 @@ MSGS: dict[str, MessageDefinitionTuple] = {
         "Use 'from %s import %s' instead",
         "consider-using-from-import",
         "Emitted when a submodule of a package is imported and "
-        "aliased with the same name, "
-        "e.g., instead of ``import concurrent.futures as futures`` use "
-        "``from concurrent import futures``.",
+        "aliased with the same name. "
+        "E.g., instead of ``import concurrent.futures as futures`` use "
+        "``from concurrent import futures``",
     ),
     "W0401": (
         "Wildcard import %s",
         "wildcard-import",
         "Used when `from module import *` is detected.",
     ),
+    "W0402": (
+        "Uses of a deprecated module %r",
+        "deprecated-module",
+        "Used a module marked as deprecated is imported.",
+    ),
     "W0404": (
         "Reimport %r (imported line %s)",
         "reimported",
-        "Used when a module is imported more than once.",
+        "Used when a module is reimported multiple times.",
     ),
     "W0406": (
         "Module import itself",
@@ -298,23 +262,23 @@ MSGS: dict[str, MessageDefinitionTuple] = {
         "%s should be placed before %s",
         "wrong-import-order",
         "Used when PEP8 import order is not respected (standard imports "
-        "first, then third-party libraries, then local imports).",
+        "first, then third-party libraries, then local imports)",
     ),
     "C0412": (
         "Imports from package %s are not grouped",
         "ungrouped-imports",
-        "Used when imports are not grouped by packages.",
+        "Used when imports are not grouped by packages",
     ),
     "C0413": (
         'Import "%s" should be placed at the top of the module',
         "wrong-import-position",
-        "Used when code and imports are mixed.",
+        "Used when code and imports are mixed",
     ),
     "C0414": (
         "Import alias does not rename original package",
         "useless-import-alias",
-        "Used when an import alias is same as original package, "
-        "e.g., using import numpy as numpy instead of import numpy as np.",
+        "Used when an import alias is same as original package."
+        "e.g using import numpy as numpy instead of import numpy as np",
     ),
     "C0415": (
         "Import outside toplevel (%s)",
@@ -322,29 +286,16 @@ MSGS: dict[str, MessageDefinitionTuple] = {
         "Used when an import statement is used anywhere other than the module "
         "toplevel. Move this import to the top of the file.",
     ),
-    "W0416": (
-        "Shadowed %r (imported line %s)",
-        "shadowed-import",
-        "Used when a module is aliased with a name that shadows another import.",
-    ),
 }
 
 
 DEFAULT_STANDARD_LIBRARY = ()
-DEFAULT_KNOWN_FIRST_PARTY = ()
 DEFAULT_KNOWN_THIRD_PARTY = ("enchant",)
 DEFAULT_PREFERRED_MODULES = ()
 
-# Messages that require isort-based import classification.
-ISORT_MESSAGES = frozenset(
-    ("wrong-import-order", "ungrouped-imports", "wrong-import-position")
-)
-
 
 class ImportsChecker(DeprecatedMixin, BaseChecker):
-    """BaseChecker for import statements.
-
-    Checks for
+    """checks for
     * external modules dependencies
     * relative / wildcard imports
     * cyclic imports
@@ -352,8 +303,11 @@ class ImportsChecker(DeprecatedMixin, BaseChecker):
     * uses of modules instead of preferred modules
     """
 
+    __implements__ = IAstroidChecker
+
     name = "imports"
-    msgs = {**DeprecatedMixin.DEPRECATED_MODULE_MESSAGE, **MSGS}
+    msgs = MSGS
+    priority = -2
     default_deprecated_modules = ()
 
     options = (
@@ -381,7 +335,7 @@ class ImportsChecker(DeprecatedMixin, BaseChecker):
             "import-graph",
             {
                 "default": "",
-                "type": "path",
+                "type": "string",
                 "metavar": "<file.gv>",
                 "help": "Output a graph (.gv or any supported image format) of"
                 " all (i.e. internal and external) dependencies to the given file"
@@ -392,7 +346,7 @@ class ImportsChecker(DeprecatedMixin, BaseChecker):
             "ext-import-graph",
             {
                 "default": "",
-                "type": "path",
+                "type": "string",
                 "metavar": "<file.gv>",
                 "help": "Output a graph (.gv or any supported image format)"
                 " of external dependencies to the given file"
@@ -403,7 +357,7 @@ class ImportsChecker(DeprecatedMixin, BaseChecker):
             "int-import-graph",
             {
                 "default": "",
-                "type": "path",
+                "type": "string",
                 "metavar": "<file.gv>",
                 "help": "Output a graph (.gv or any supported image format)"
                 " of internal dependencies to the given file"
@@ -418,16 +372,6 @@ class ImportsChecker(DeprecatedMixin, BaseChecker):
                 "metavar": "<modules>",
                 "help": "Force import order to recognize a module as part of "
                 "the standard compatibility libraries.",
-            },
-        ),
-        (
-            "known-first-party",
-            {
-                "default": DEFAULT_KNOWN_FIRST_PARTY,
-                "type": "csv",
-                "metavar": "<modules>",
-                "help": "Force import order to recognize a module as part of "
-                "a first party library.",
             },
         ),
         (
@@ -453,113 +397,110 @@ class ImportsChecker(DeprecatedMixin, BaseChecker):
             },
         ),
         (
+            "analyse-fallback-blocks",
+            {
+                "default": False,
+                "type": "yn",
+                "metavar": "<y_or_n>",
+                "help": "Analyse import fallback blocks. This can be used to "
+                "support both Python 2 and 3 compatible code, which "
+                "means that the block might have code that exists "
+                "only in one or another interpreter, leading to false "
+                "positives when analysed.",
+            },
+        ),
+        (
             "allow-wildcard-with-all",
             {
                 "default": False,
                 "type": "yn",
-                "metavar": "<y or n>",
+                "metavar": "<y_or_n>",
                 "help": "Allow wildcard imports from modules that define __all__.",
-            },
-        ),
-        (
-            "allow-reexport-from-package",
-            {
-                "default": False,
-                "type": "yn",
-                "metavar": "<y or n>",
-                "help": "Allow explicit reexports by alias from a package __init__.",
             },
         ),
     )
 
-    def __init__(self, linter: PyLinter) -> None:
+    def __init__(self, linter=None):
         BaseChecker.__init__(self, linter)
-        self.import_graph: defaultdict[str, set[str]] = defaultdict(set)
-        self._imports_stack: list[tuple[ImportNode, str]] = []
-        self._non_import_nodes: list[nodes.NodeNG] = []
-        self._module_pkg: dict[Any, Any] = (
-            {}
-        )  # mapping of modules to the pkg they belong in
-        self._allow_any_import_level: set[Any] = set()
+        self.stats = None
+        self.import_graph = None
+        self._imports_stack = []
+        self._first_non_import_node = None
+        self._module_pkg = {}  # mapping of modules to the pkg they belong in
+        self._allow_any_import_level = set()
         self.reports = (
             ("RP0401", "External dependencies", self._report_external_dependencies),
             ("RP0402", "Modules dependencies graph", self._report_dependencies_graph),
         )
-        self._excluded_edges: defaultdict[str, set[str]] = defaultdict(set)
 
-    def open(self) -> None:
-        """Called before visiting project (i.e set of modules)."""
-        self.linter.stats.dependencies = {}
-        self.linter.stats = self.linter.stats
-        self.import_graph = defaultdict(set)
+        self._site_packages = self._compute_site_packages()
+
+    @staticmethod
+    def _compute_site_packages():
+        def _normalized_path(path):
+            return os.path.normcase(os.path.abspath(path))
+
+        paths = set()
+        real_prefix = getattr(sys, "real_prefix", None)
+        for prefix in filter(None, (real_prefix, sys.prefix)):
+            path = sysconfig.get_python_lib(prefix=prefix)
+            path = _normalized_path(path)
+            paths.add(path)
+
+        # Handle Debian's derivatives /usr/local.
+        if os.path.isfile("/etc/debian_version"):
+            for prefix in filter(None, (real_prefix, sys.prefix)):
+                libpython = os.path.join(
+                    prefix,
+                    "local",
+                    "lib",
+                    "python" + sysconfig.get_python_version(),
+                    "dist-packages",
+                )
+                paths.add(libpython)
+        return paths
+
+    def open(self):
+        """called before visiting project (i.e set of modules)"""
+        self.linter.add_stats(dependencies={})
+        self.linter.add_stats(cycles=[])
+        self.stats = self.linter.stats
+        self.import_graph = collections.defaultdict(set)
         self._module_pkg = {}  # mapping of modules to the pkg they belong in
-        self._current_module_package = False
-        self._ignored_modules: Sequence[str] = self.linter.config.ignored_modules
+        self._excluded_edges = collections.defaultdict(set)
+        self._ignored_modules = get_global_option(self, "ignored-modules", default=[])
         # Build a mapping {'module': 'preferred-module'}
         self.preferred_modules = dict(
             module.split(":")
-            for module in self.linter.config.preferred_modules
+            for module in self.config.preferred_modules
             if ":" in module
         )
-        self._allow_any_import_level = set(self.linter.config.allow_any_import_level)
-        self._allow_reexport_package = self.linter.config.allow_reexport_from_package
+        self._allow_any_import_level = set(self.config.allow_any_import_level)
 
-    def _import_graph_without_ignored_edges(self) -> defaultdict[str, set[str]]:
+    def _import_graph_without_ignored_edges(self):
         filtered_graph = copy.deepcopy(self.import_graph)
         for node in filtered_graph:
             filtered_graph[node].difference_update(self._excluded_edges[node])
         return filtered_graph
 
-    def close(self) -> None:
-        """Called before visiting project (i.e set of modules)."""
+    def close(self):
+        """called before visiting project (i.e set of modules)"""
         if self.linter.is_message_enabled("cyclic-import"):
             graph = self._import_graph_without_ignored_edges()
             vertices = list(graph)
             for cycle in get_cycles(graph, vertices=vertices):
                 self.add_message("cyclic-import", args=" -> ".join(cycle))
 
-    def get_map_data(
-        self,
-    ) -> tuple[defaultdict[str, set[str]], defaultdict[str, set[str]]]:
-        if self.linter.is_message_enabled("cyclic-import"):
-            return (self.import_graph, self._excluded_edges)
-        return (defaultdict(set), defaultdict(set))
-
-    def reduce_map_data(
-        self,
-        linter: PyLinter,
-        data: list[tuple[defaultdict[str, set[str]], defaultdict[str, set[str]]]],
-    ) -> None:
-        if self.linter.is_message_enabled("cyclic-import"):
-            self.import_graph = defaultdict(set)
-            self._excluded_edges = defaultdict(set)
-            for to_update in data:
-                graph, excluded_edges = to_update
-                self.import_graph.update(graph)
-                self._excluded_edges.update(excluded_edges)
-
-            self.close()
-
-    def deprecated_modules(self) -> set[str]:
+    def deprecated_modules(self):
         """Callback returning the deprecated modules."""
-        # First get the modules the user indicated
-        all_deprecated_modules = set(self.linter.config.deprecated_modules)
-        # Now get the hard-coded ones from the stdlib
-        for since_vers, mod_set in DEPRECATED_MODULES.items():
-            if since_vers <= sys.version_info:
-                all_deprecated_modules = all_deprecated_modules.union(mod_set)
-        return all_deprecated_modules
+        return self.config.deprecated_modules
 
-    def visit_module(self, node: nodes.Module) -> None:
-        """Store if current module is a package, i.e. an __init__ file."""
-        self._current_module_package = node.package
-
-    def visit_import(self, node: nodes.Import) -> None:
-        """Triggered when an import statement is seen."""
+    @check_messages(*MSGS)
+    def visit_import(self, node):
+        """triggered when an import statement is seen"""
         self._check_reimport(node)
         self._check_import_as_rename(node)
         self._check_toplevel(node)
-        self._check_lazy_import(node)
 
         names = [name for name, _ in node.names]
         if len(names) >= 2:
@@ -569,10 +510,10 @@ class ImportsChecker(DeprecatedMixin, BaseChecker):
             self.check_deprecated_module(node, name)
             self._check_preferred_module(node, name)
             imported_module = self._get_imported_module(node, name)
-            if isinstance(node.parent, nodes.Module):
+            if isinstance(node.parent, astroid.Module):
                 # Allow imports nested
                 self._check_position(node)
-            if isinstance(node.scope(), nodes.Module):
+            if isinstance(node.scope(), astroid.Module):
                 self._record_import(node, imported_module)
 
             if imported_module is None:
@@ -580,26 +521,25 @@ class ImportsChecker(DeprecatedMixin, BaseChecker):
 
             self._add_imported_module(node, imported_module.name)
 
-    def visit_importfrom(self, node: nodes.ImportFrom) -> None:
-        """Triggered when a from statement is seen."""
+    @check_messages(*MSGS)
+    def visit_importfrom(self, node):
+        """triggered when a from statement is seen"""
         basename = node.modname
         imported_module = self._get_imported_module(node, basename)
-        absolute_name = get_import_name(node, basename)
 
         self._check_import_as_rename(node)
         self._check_misplaced_future(node)
-        self.check_deprecated_module(node, absolute_name)
+        self.check_deprecated_module(node, basename)
         self._check_preferred_module(node, basename)
         self._check_wildcard_imports(node, imported_module)
         self._check_same_line_imports(node)
         self._check_reimport(node, basename=basename, level=node.level)
         self._check_toplevel(node)
-        self._check_lazy_import(node)
 
-        if isinstance(node.parent, nodes.Module):
+        if isinstance(node.parent, astroid.Module):
             # Allow imports nested
             self._check_position(node)
-        if isinstance(node.scope(), nodes.Module):
+        if isinstance(node.scope(), astroid.Module):
             self._record_import(node, imported_module)
         if imported_module is None:
             return
@@ -609,133 +549,105 @@ class ImportsChecker(DeprecatedMixin, BaseChecker):
             else:
                 self._add_imported_module(node, imported_module.name)
 
-    def leave_module(self, node: nodes.Module) -> None:
-        # Skip the expensive isort-based classification when no
-        # import-ordering message is enabled (e.g. only cyclic-import).
-        if any(self.linter.is_message_enabled(m) for m in ISORT_MESSAGES):
-            self.isort_leave_module(node)
-        self._imports_stack = []
-        self._non_import_nodes = []
-
-    def isort_leave_module(self, node: nodes.Module) -> None:
+    @check_messages(*MSGS)
+    def leave_module(self, node: astroid.Module) -> None:
         # Check imports are grouped by category (standard, 3rd party, local)
         std_imports, ext_imports, loc_imports = self._check_imports_order(node)
 
         # Check that imports are grouped by package within a given category
-        met_import: set[str] = set()  # set for 'import x' style
-        met_from: set[str] = set()  # set for 'from x import y' style
+        met_import: Set[str] = set()  # set for 'import x' style
+        met_from: Set[str] = set()  # set for 'from x import y' style
         current_package = None
         for import_node, import_name in std_imports + ext_imports + loc_imports:
-            met = met_from if isinstance(import_node, nodes.ImportFrom) else met_import
+            if not self.linter.is_message_enabled(
+                "ungrouped-imports", import_node.fromlineno
+            ):
+                continue
+            if isinstance(import_node, astroid.ImportFrom):
+                met = met_from
+            else:
+                met = met_import
             package, _, _ = import_name.partition(".")
             if (
                 current_package
                 and current_package != package
                 and package in met
-                and not in_type_checking_block(import_node)
-                and not (
-                    isinstance(import_node.parent, nodes.If)
-                    and (
-                        is_sys_guard(import_node.parent)
-                        or is_platform_guard(import_node.parent)
-                    )
-                )
+                and is_node_in_guarded_import_block(import_node) is False
             ):
                 self.add_message("ungrouped-imports", node=import_node, args=package)
             current_package = package
-            if not self.linter.is_message_enabled(
-                "ungrouped-imports", import_node.fromlineno
-            ):
-                continue
             met.add(package)
 
-    def compute_first_non_import_node(
-        self,
-        node: (
-            nodes.Expr
-            | nodes.Comprehension
-            | nodes.IfExp
-            | nodes.Assign
-            | nodes.AssignAttr
-        ),
-    ) -> None:
-        # Track non-import nodes at module level
-        if not isinstance(node.parent, nodes.Module):
+        self._imports_stack = []
+        self._first_non_import_node = None
+
+    def compute_first_non_import_node(self, node):
+        if not self.linter.is_message_enabled("wrong-import-position", node.fromlineno):
             return
-        if isinstance(node, nodes.Assign):
+        # if the node does not contain an import instruction, and if it is the
+        # first node of the module, keep a track of it (all the import positions
+        # of the module will be compared to the position of this first
+        # instruction)
+        if self._first_non_import_node:
+            return
+        if not isinstance(node.parent, astroid.Module):
+            return
+        nested_allowed = [astroid.TryExcept, astroid.TryFinally]
+        is_nested_allowed = [
+            allowed for allowed in nested_allowed if isinstance(node, allowed)
+        ]
+        if is_nested_allowed and any(
+            node.nodes_of_class((astroid.Import, astroid.ImportFrom))
+        ):
+            return
+        if isinstance(node, astroid.Assign):
             # Add compatibility for module level dunder names
             # https://www.python.org/dev/peps/pep-0008/#module-level-dunder-names
             valid_targets = [
-                isinstance(target, nodes.AssignName)
+                isinstance(target, astroid.AssignName)
                 and target.name.startswith("__")
                 and target.name.endswith("__")
                 for target in node.targets
             ]
             if all(valid_targets):
                 return
+        self._first_non_import_node = node
 
-        self._non_import_nodes.append(node)
+    visit_tryfinally = (
+        visit_tryexcept
+    ) = (
+        visit_assignattr
+    ) = (
+        visit_assign
+    ) = (
+        visit_ifexp
+    ) = visit_comprehension = visit_expr = visit_if = compute_first_non_import_node
 
-    visit_assignattr = visit_assign = visit_ifexp = visit_comprehension = visit_expr = (
-        compute_first_non_import_node
-    )
-
-    def visit_functiondef(
-        self,
-        node: (
-            nodes.FunctionDef
-            | nodes.AsyncFunctionDef
-            | nodes.While
-            | nodes.For
-            | nodes.ClassDef
-        ),
-    ) -> None:
-        # Track non-import nodes at module level
-        if not isinstance(node.parent, nodes.Module):
+    def visit_functiondef(self, node):
+        if not self.linter.is_message_enabled("wrong-import-position", node.fromlineno):
             return
-        self._non_import_nodes.append(node)
-
-    visit_asyncfunctiondef = visit_classdef = visit_for = visit_while = (
-        visit_functiondef
-    )
-
-    def _check_lazy_import(self, node: ImportNode) -> None:
-        """Check that a PEP 810 lazy import is in a position Python allows.
-
-        Python only accepts a lazy import at module level, outside of any
-        ``try`` statement, and never as a wildcard import. ``ast`` parses the
-        rejected forms, so pylint has to report them itself.
-        """
-        if not node.is_lazy:
+        # If it is the first non import instruction of the module, record it.
+        if self._first_non_import_node:
             return
 
-        if isinstance(node, nodes.ImportFrom) and any(
-            name == "*" for name, _ in node.names
-        ):
-            self.add_message(
-                "invalid-lazy-import",
-                node=node,
-                args="as a wildcard import",
-                confidence=HIGH,
-            )
+        # Check if the node belongs to an `If` or a `Try` block. If they
+        # contain imports, skip recording this node.
+        if not isinstance(node.parent.scope(), astroid.Module):
             return
 
-        for ancestor in node.node_ancestors():
-            match ancestor:
-                case nodes.FunctionDef() | nodes.AsyncFunctionDef():
-                    context = "inside a function"
-                case nodes.ClassDef():
-                    context = "inside a class body"
-                case nodes.Try() | nodes.TryStar():
-                    context = "inside a try statement"
-                case _:
-                    continue
-            self.add_message(
-                "invalid-lazy-import", node=node, args=context, confidence=HIGH
-            )
-            return
+        root = node
+        while not isinstance(root.parent, astroid.Module):
+            root = root.parent
 
-    def _check_misplaced_future(self, node: nodes.ImportFrom) -> None:
+        if isinstance(root, (astroid.If, astroid.TryFinally, astroid.TryExcept)):
+            if any(root.nodes_of_class((astroid.Import, astroid.ImportFrom))):
+                return
+
+        self._first_non_import_node = node
+
+    visit_classdef = visit_for = visit_while = visit_functiondef
+
+    def _check_misplaced_future(self, node):
         basename = node.modname
         if basename == "__future__":
             # check if this is the first non-docstring statement in the module
@@ -743,11 +655,13 @@ class ImportsChecker(DeprecatedMixin, BaseChecker):
             if prev:
                 # consecutive future statements are possible
                 if not (
-                    isinstance(prev, nodes.ImportFrom) and prev.modname == "__future__"
+                    isinstance(prev, astroid.ImportFrom)
+                    and prev.modname == "__future__"
                 ):
                     self.add_message("misplaced-future", node=node)
+            return
 
-    def _check_same_line_imports(self, node: nodes.ImportFrom) -> None:
+    def _check_same_line_imports(self, node):
         # Detect duplicate imports on the same line.
         names = (name for name, _ in node.names)
         counter = collections.Counter(names)
@@ -755,59 +669,26 @@ class ImportsChecker(DeprecatedMixin, BaseChecker):
             if count > 1:
                 self.add_message("reimported", node=node, args=(name, node.fromlineno))
 
-    def _check_position(self, node: ImportNode) -> None:
-        """Check `node` import or importfrom node position is correct.
+    def _check_position(self, node):
+        """Check `node` import or importfrom node position is correct
 
         Send a message  if `node` comes before another instruction
         """
-        # Check if import comes after a non-import statement
-        if self._non_import_nodes:
-            # Check for inline pragma on the import line
-            if not self.linter.is_message_enabled(
-                "wrong-import-position", node.fromlineno
-            ):
-                self.linter.add_ignored_message(
-                    "wrong-import-position", node.fromlineno, node
-                )
-                return
-
-            # Check for pragma on the preceding non-import statement
-            most_recent_non_import = None
-            for non_import_node in self._non_import_nodes:
-                if non_import_node.fromlineno < node.fromlineno:
-                    most_recent_non_import = non_import_node
-                else:
-                    break
-
-            if most_recent_non_import:
-                check_line = most_recent_non_import.fromlineno
-                if not self.linter.is_message_enabled(
-                    "wrong-import-position", check_line
-                ):
-                    self.linter.add_ignored_message(
-                        "wrong-import-position", check_line, most_recent_non_import
-                    )
-                    self.linter.add_ignored_message(
-                        "wrong-import-position", node.fromlineno, node
-                    )
-                    return
-
+        # if a first non-import instruction has already been encountered,
+        # it means the import comes after it and therefore is not well placed
+        if self._first_non_import_node:
             self.add_message("wrong-import-position", node=node, args=node.as_string())
 
-    def _record_import(
-        self,
-        node: ImportNode,
-        importedmodnode: nodes.Module | None,
-    ) -> None:
-        """Record the package `node` imports from."""
-        if isinstance(node, nodes.ImportFrom):
+    def _record_import(self, node, importedmodnode):
+        """Record the package `node` imports from"""
+        if isinstance(node, astroid.ImportFrom):
             importedname = node.modname
         else:
             importedname = importedmodnode.name if importedmodnode else None
         if not importedname:
             importedname = node.names[0][0].split(".")[0]
 
-        if isinstance(node, nodes.ImportFrom) and (node.level or 0) >= 1:
+        if isinstance(node, astroid.ImportFrom) and (node.level or 0) >= 1:
             # We need the importedname with first point to detect local package
             # Example of node:
             #  'from .my_package1 import MyClass1'
@@ -820,294 +701,91 @@ class ImportsChecker(DeprecatedMixin, BaseChecker):
         self._imports_stack.append((node, importedname))
 
     @staticmethod
-    def _is_fallback_import(
-        node: ImportNode, imports: list[tuple[ImportNode, str]]
-    ) -> bool:
+    def _is_fallback_import(node, imports):
         imports = [import_node for (import_node, _) in imports]
         return any(astroid.are_exclusive(import_node, node) for import_node in imports)
 
-    @cached_property
-    def _isort_config(self) -> isort.Config:
-        """Get the config for use with isort.
+    def _check_imports_order(self, _module_node):
+        """Checks imports of module `node` are grouped by category
 
-        Only valid after CLI parsing finished, i.e. not in __init__
+        Imports must follow this order: standard, 3rd party, local
         """
-        import isort  # pylint: disable=import-outside-toplevel
-
-        return isort.Config(
-            # There is no typo here. EXTRA_standard_library is
-            # what most users want. The option has been named
-            # KNOWN_standard_library for ages in pylint, and we
-            # don't want to break compatibility.
-            extra_standard_library=self.linter.config.known_standard_library,
-            known_first_party=self.linter.config.known_first_party,
-            known_third_party=self.linter.config.known_third_party,
-        )
-
-    def _check_imports_order(  # pylint: disable=too-many-statements
-        self, _module_node: nodes.Module
-    ) -> tuple[
-        list[tuple[ImportNode, str]],
-        list[tuple[ImportNode, str]],
-        list[tuple[ImportNode, str]],
-    ]:
-        """Checks imports of module `node` are grouped by category.
-
-        Imports must follow this order: standard, 3rd party, 1st party, local
-        """
-        import isort  # pylint: disable=import-outside-toplevel
-
-        std_imports: list[tuple[ImportNode, str]] = []
-        third_party_imports: list[tuple[ImportNode, str]] = []
-        first_party_imports: list[tuple[ImportNode, str]] = []
+        std_imports = []
+        third_party_imports = []
+        first_party_imports = []
         # need of a list that holds third or first party ordered import
-        external_imports: list[tuple[ImportNode, str]] = []
-        local_imports: list[tuple[ImportNode, str]] = []
-        third_party_not_ignored: list[tuple[ImportNode, str]] = []
-        first_party_not_ignored: list[tuple[ImportNode, str]] = []
-        local_not_ignored: list[tuple[ImportNode, str]] = []
+        external_imports = []
+        local_imports = []
+        third_party_not_ignored = []
+        first_party_not_ignored = []
+        local_not_ignored = []
+        isort_driver = IsortDriver(self.config)
         for node, modname in self._imports_stack:
             if modname.startswith("."):
                 package = "." + modname.split(".")[1]
             else:
                 package = modname.split(".")[0]
-            nested = not isinstance(node.parent, nodes.Module)
+            nested = not isinstance(node.parent, astroid.Module)
             ignore_for_import_order = not self.linter.is_message_enabled(
                 "wrong-import-order", node.fromlineno
             )
-            import_category = isort.place_module(package, config=self._isort_config)
+            import_category = isort_driver.place_module(package)
             node_and_package_import = (node, package)
-
-            match import_category:
-                case "FUTURE" | "STDLIB":
-                    std_imports.append(node_and_package_import)
-                    wrong_import = (
-                        third_party_not_ignored
-                        or first_party_not_ignored
-                        or local_not_ignored
+            if import_category in ("FUTURE", "STDLIB"):
+                std_imports.append(node_and_package_import)
+                wrong_import = (
+                    third_party_not_ignored
+                    or first_party_not_ignored
+                    or local_not_ignored
+                )
+                if self._is_fallback_import(node, wrong_import):
+                    continue
+                if wrong_import and not nested:
+                    self.add_message(
+                        "wrong-import-order",
+                        node=node,
+                        args=(
+                            'standard import "%s"' % node.as_string(),
+                            '"%s"' % wrong_import[0][0].as_string(),
+                        ),
                     )
-                    if self._is_fallback_import(node, wrong_import):
-                        continue
-                    if wrong_import and not nested:
-                        self.add_message(
-                            "wrong-import-order",
-                            node=node,
-                            args=(  ## TODO - this isn't right for multiple on the same line...
-                                f'standard import "{self._get_full_import_name((node, package))}"',
-                                self._get_out_of_order_string(
-                                    third_party_not_ignored,
-                                    first_party_not_ignored,
-                                    local_not_ignored,
-                                ),
-                            ),
-                        )
-                case "THIRDPARTY":
-                    third_party_imports.append(node_and_package_import)
-                    external_imports.append(node_and_package_import)
-                    if not nested:
-                        if not ignore_for_import_order:
-                            third_party_not_ignored.append(node_and_package_import)
-                        else:
-                            self.linter.add_ignored_message(
-                                "wrong-import-order", node.fromlineno, node
-                            )
-                    wrong_import = first_party_not_ignored or local_not_ignored
-                    if wrong_import and not nested:
-                        self.add_message(
-                            "wrong-import-order",
-                            node=node,
-                            args=(
-                                f'third party import "{self._get_full_import_name((node, package))}"',
-                                self._get_out_of_order_string(
-                                    None, first_party_not_ignored, local_not_ignored
-                                ),
-                            ),
-                        )
-                case "FIRSTPARTY":
-                    first_party_imports.append(node_and_package_import)
-                    external_imports.append(node_and_package_import)
-                    if not nested:
-                        if not ignore_for_import_order:
-                            first_party_not_ignored.append(node_and_package_import)
-                        else:
-                            self.linter.add_ignored_message(
-                                "wrong-import-order", node.fromlineno, node
-                            )
-                    wrong_import = local_not_ignored
-                    if wrong_import and not nested:
-                        self.add_message(
-                            "wrong-import-order",
-                            node=node,
-                            args=(
-                                f'first party import "{self._get_full_import_name((node, package))}"',
-                                self._get_out_of_order_string(
-                                    None, None, local_not_ignored
-                                ),
-                            ),
-                        )
-                case "LOCALFOLDER":
-                    local_imports.append((node, package))
-                    if not nested:
-                        if not ignore_for_import_order:
-                            local_not_ignored.append((node, package))
-                        else:
-                            self.linter.add_ignored_message(
-                                "wrong-import-order", node.fromlineno, node
-                            )
+            elif import_category == "THIRDPARTY":
+                third_party_imports.append(node_and_package_import)
+                external_imports.append(node_and_package_import)
+                if not nested and not ignore_for_import_order:
+                    third_party_not_ignored.append(node_and_package_import)
+                wrong_import = first_party_not_ignored or local_not_ignored
+                if wrong_import and not nested:
+                    self.add_message(
+                        "wrong-import-order",
+                        node=node,
+                        args=(
+                            'third party import "%s"' % node.as_string(),
+                            '"%s"' % wrong_import[0][0].as_string(),
+                        ),
+                    )
+            elif import_category == "FIRSTPARTY":
+                first_party_imports.append(node_and_package_import)
+                external_imports.append(node_and_package_import)
+                if not nested and not ignore_for_import_order:
+                    first_party_not_ignored.append(node_and_package_import)
+                wrong_import = local_not_ignored
+                if wrong_import and not nested:
+                    self.add_message(
+                        "wrong-import-order",
+                        node=node,
+                        args=(
+                            'first party import "%s"' % node.as_string(),
+                            '"%s"' % wrong_import[0][0].as_string(),
+                        ),
+                    )
+            elif import_category == "LOCALFOLDER":
+                local_imports.append((node, package))
+                if not nested and not ignore_for_import_order:
+                    local_not_ignored.append((node, package))
         return std_imports, external_imports, local_imports
 
-    def _get_out_of_order_string(
-        self,
-        third_party_imports: list[tuple[ImportNode, str]] | None,
-        first_party_imports: list[tuple[ImportNode, str]] | None,
-        local_imports: list[tuple[ImportNode, str]] | None,
-    ) -> str:
-        # construct the string listing out of order imports used in the message
-        # for wrong-import-order
-        if third_party_imports:
-            plural = "s" if len(third_party_imports) > 1 else ""
-            if len(third_party_imports) > MAX_NUMBER_OF_IMPORT_SHOWN:
-                imports_list = (
-                    ", ".join(
-                        [
-                            f'"{self._get_full_import_name(tpi)}"'
-                            for tpi in third_party_imports[
-                                : int(MAX_NUMBER_OF_IMPORT_SHOWN // 2)
-                            ]
-                        ]
-                    )
-                    + " (...) "
-                    + ", ".join(
-                        [
-                            f'"{self._get_full_import_name(tpi)}"'
-                            for tpi in third_party_imports[
-                                int(-MAX_NUMBER_OF_IMPORT_SHOWN // 2) :
-                            ]
-                        ]
-                    )
-                )
-            else:
-                imports_list = ", ".join(
-                    [
-                        f'"{self._get_full_import_name(tpi)}"'
-                        for tpi in third_party_imports
-                    ]
-                )
-            third_party = f"third party import{plural} {imports_list}"
-        else:
-            third_party = ""
-
-        if first_party_imports:
-            plural = "s" if len(first_party_imports) > 1 else ""
-            if len(first_party_imports) > MAX_NUMBER_OF_IMPORT_SHOWN:
-                imports_list = (
-                    ", ".join(
-                        [
-                            f'"{self._get_full_import_name(tpi)}"'
-                            for tpi in first_party_imports[
-                                : int(MAX_NUMBER_OF_IMPORT_SHOWN // 2)
-                            ]
-                        ]
-                    )
-                    + " (...) "
-                    + ", ".join(
-                        [
-                            f'"{self._get_full_import_name(tpi)}"'
-                            for tpi in first_party_imports[
-                                int(-MAX_NUMBER_OF_IMPORT_SHOWN // 2) :
-                            ]
-                        ]
-                    )
-                )
-            else:
-                imports_list = ", ".join(
-                    [
-                        f'"{self._get_full_import_name(fpi)}"'
-                        for fpi in first_party_imports
-                    ]
-                )
-            first_party = f"first party import{plural} {imports_list}"
-        else:
-            first_party = ""
-
-        if local_imports:
-            plural = "s" if len(local_imports) > 1 else ""
-            if len(local_imports) > MAX_NUMBER_OF_IMPORT_SHOWN:
-                imports_list = (
-                    ", ".join(
-                        [
-                            f'"{self._get_full_import_name(tpi)}"'
-                            for tpi in local_imports[
-                                : int(MAX_NUMBER_OF_IMPORT_SHOWN // 2)
-                            ]
-                        ]
-                    )
-                    + " (...) "
-                    + ", ".join(
-                        [
-                            f'"{self._get_full_import_name(tpi)}"'
-                            for tpi in local_imports[
-                                int(-MAX_NUMBER_OF_IMPORT_SHOWN // 2) :
-                            ]
-                        ]
-                    )
-                )
-            else:
-                imports_list = ", ".join(
-                    [f'"{self._get_full_import_name(li)}"' for li in local_imports]
-                )
-            local = f"local import{plural} {imports_list}"
-        else:
-            local = ""
-
-        delimiter_third_party = (
-            (
-                ", "
-                if (first_party and local)
-                else (" and " if (first_party or local) else "")
-            )
-            if third_party
-            else ""
-        )
-        delimiter_first_party1 = (
-            (", " if (third_party and local) else " ") if first_party else ""
-        )
-        delimiter_first_party2 = ("and " if local else "") if first_party else ""
-        delimiter_first_party = f"{delimiter_first_party1}{delimiter_first_party2}"
-        return (
-            f"{third_party}{delimiter_third_party}"
-            f"{first_party}{delimiter_first_party}"
-            f'{local if local else ""}'
-        )
-
-    def _get_full_import_name(self, importNode: ImportNode) -> str:
-        # construct a more descriptive name of the import
-        # for: import X, this returns X
-        # for: import X.Y this returns X.Y
-        # for: from X import Y, this returns X.Y
-
-        try:
-            # this will only succeed for ImportFrom nodes, which in themselves
-            # contain the information needed to reconstruct the package
-            return f"{importNode[0].modname}.{importNode[0].names[0][0]}"
-        except AttributeError:
-            # in all other cases, the import will either be X or X.Y
-            node: str = importNode[0].names[0][0]
-            package: str = importNode[1]
-
-            if node.split(".")[0] == package:
-                # this is sufficient with one import per line, since package = X
-                # and node = X.Y or X
-                return node
-
-            # when there is a node that contains multiple imports, the "current"
-            # import being analyzed is specified by package (node is the first
-            # import on the line and therefore != package in this case)
-            return package
-
-    def _get_imported_module(
-        self, importnode: ImportNode, modname: str
-    ) -> nodes.Module | None:
+    def _get_imported_module(self, importnode, modname):
         try:
             return importnode.do_import_module(modname)
         except astroid.TooManyLevelsError:
@@ -1115,48 +793,48 @@ class ImportsChecker(DeprecatedMixin, BaseChecker):
                 return None
             self.add_message("relative-beyond-top-level", node=importnode)
         except astroid.AstroidSyntaxError as exc:
-            message = f"Cannot import {modname!r} due to '{exc.error}'"
-            self.add_message(
-                "syntax-error", line=importnode.lineno, args=message, confidence=HIGH
+            message = "Cannot import {!r} due to syntax error {!r}".format(
+                modname, str(exc.error)  # pylint: disable=no-member; false positive
             )
+            self.add_message("syntax-error", line=importnode.lineno, args=message)
 
-        except astroid.AstroidBuildingError:
+        except astroid.AstroidBuildingException:
             if not self.linter.is_message_enabled("import-error"):
                 return None
             if _ignore_import_failure(importnode, modname, self._ignored_modules):
                 return None
-            if (
-                not self.linter.config.analyse_fallback_blocks
-                and is_from_fallback_block(importnode)
+            if not self.config.analyse_fallback_blocks and is_from_fallback_block(
+                importnode
             ):
                 return None
 
             dotted_modname = get_import_name(importnode, modname)
             self.add_message("import-error", args=repr(dotted_modname), node=importnode)
-        except Exception as e:  # pragma: no cover
-            raise astroid.AstroidError from e
         return None
 
-    def _add_imported_module(self, node: ImportNode, importedmodname: str) -> None:
-        """Notify an imported module, used to analyze dependencies."""
+    def _add_imported_module(
+        self, node: Union[astroid.Import, astroid.ImportFrom], importedmodname: str
+    ) -> None:
+        """notify an imported module, used to analyze dependencies"""
         module_file = node.root().file
         context_name = node.root().name
         base = os.path.splitext(os.path.basename(module_file))[0]
 
         try:
-            if isinstance(node, nodes.ImportFrom) and node.level:
-                importedmodname = astroid.modutils.get_module_part(
-                    importedmodname, module_file
-                )
-            else:
-                importedmodname = astroid.modutils.get_module_part(importedmodname)
+            importedmodname = astroid.modutils.get_module_part(
+                importedmodname, module_file
+            )
         except ImportError:
             pass
+
+        in_type_checking_block = (
+            isinstance(node.parent, astroid.If) and node.parent.is_typing_guard()
+        )
 
         if context_name == importedmodname:
             self.add_message("import-self", node=node)
 
-        elif not astroid.modutils.is_stdlib_module(importedmodname):
+        elif not astroid.modutils.is_standard_module(importedmodname):
             # if this is not a package __init__ module
             if base != "__init__" and context_name not in self._module_pkg:
                 # record the module's parent, or the module itself if this is
@@ -1164,45 +842,32 @@ class ImportsChecker(DeprecatedMixin, BaseChecker):
                 self._module_pkg[context_name] = context_name.rsplit(".", 1)[0]
 
             # handle dependencies
-            dependencies_stat: dict[str, set[str]] = self.linter.stats.dependencies
-            importedmodnames = dependencies_stat.setdefault(importedmodname, set())
+            importedmodnames = self.stats["dependencies"].setdefault(
+                importedmodname, set()
+            )
             if context_name not in importedmodnames:
                 importedmodnames.add(context_name)
 
             # update import graph
             self.import_graph[context_name].add(importedmodname)
-            if not self.linter.is_message_enabled(
-                "cyclic-import", line=node.lineno
-            ) or in_type_checking_block(node):
+            if (
+                not self.linter.is_message_enabled("cyclic-import", line=node.lineno)
+                or in_type_checking_block
+            ):
                 self._excluded_edges[context_name].add(importedmodname)
 
-    def _check_preferred_module(self, node: ImportNode, mod_path: str) -> None:
-        """Check if the module has a preferred replacement."""
-        mod_compare = [mod_path]
-        # build a comparison list of possible names using importfrom
-        if isinstance(node, nodes.ImportFrom):
-            mod_compare = [f"{node.modname}.{name[0]}" for name in node.names]
-
-        # find whether there are matches with the import vs preferred_modules keys
-        matches = [
-            k
-            for k in self.preferred_modules
-            for mod in mod_compare
-            # exact match
-            if k == mod
-            # checks for base module matches
-            or k in mod.split(".")[0]
-        ]
-
-        # if we have matches, add message
-        if matches:
+    def _check_preferred_module(self, node, mod_path):
+        """check if the module has a preferred replacement"""
+        if mod_path in self.preferred_modules:
             self.add_message(
                 "preferred-module",
                 node=node,
-                args=(self.preferred_modules[matches[0]], matches[0]),
+                args=(self.preferred_modules[mod_path], mod_path),
             )
 
-    def _check_import_as_rename(self, node: ImportNode) -> None:
+    def _check_import_as_rename(
+        self, node: Union[astroid.Import, astroid.ImportFrom]
+    ) -> None:
         names = node.names
         for name in names:
             if not all(name):
@@ -1214,11 +879,8 @@ class ImportsChecker(DeprecatedMixin, BaseChecker):
             if import_name != aliased_name:
                 continue
 
-            if len(splitted_packages) == 1 and (
-                self._allow_reexport_package is False
-                or self._current_module_package is False
-            ):
-                self.add_message("useless-import-alias", node=node, confidence=HIGH)
+            if len(splitted_packages) == 1:
+                self.add_message("useless-import-alias", node=node)
             elif len(splitted_packages) == 2:
                 self.add_message(
                     "consider-using-from-import",
@@ -1226,16 +888,9 @@ class ImportsChecker(DeprecatedMixin, BaseChecker):
                     args=(splitted_packages[0], import_name),
                 )
 
-    def _check_reimport(
-        self,
-        node: ImportNode,
-        basename: str | None = None,
-        level: int | None = None,
-    ) -> None:
-        """Check if a module with the same name is already imported or aliased."""
-        if not self.linter.is_message_enabled(
-            "reimported"
-        ) and not self.linter.is_message_enabled("shadowed-import"):
+    def _check_reimport(self, node, basename=None, level=None):
+        """check if the import is necessary (i.e. not already done)"""
+        if not self.linter.is_message_enabled("reimported"):
             return
 
         frame = node.frame()
@@ -1246,77 +901,67 @@ class ImportsChecker(DeprecatedMixin, BaseChecker):
 
         for known_context, known_level in contexts:
             for name, alias in node.names:
-                first, msg = _get_first_import(
+                first = _get_first_import(
                     node, known_context, name, basename, known_level, alias
                 )
-                if first is not None and msg is not None:
-                    name = name if msg == "reimported" else alias
+                if first is not None:
                     self.add_message(
-                        msg, node=node, args=(name, first.fromlineno), confidence=HIGH
+                        "reimported", node=node, args=(name, first.fromlineno)
                     )
 
-    def _report_external_dependencies(
-        self, sect: Section, _: LinterStats, _dummy: LinterStats | None
-    ) -> None:
-        """Return a verbatim layout for displaying dependencies."""
-        dep_info = _make_tree_defs(self._external_dependencies_info.items())
+    def _report_external_dependencies(self, sect, _, _dummy):
+        """return a verbatim layout for displaying dependencies"""
+        dep_info = _make_tree_defs(self._external_dependencies_info().items())
         if not dep_info:
             raise EmptyReportError()
         tree_str = _repr_tree_defs(dep_info)
         sect.append(VerbatimText(tree_str))
 
-    def _report_dependencies_graph(
-        self, sect: Section, _: LinterStats, _dummy: LinterStats | None
-    ) -> None:
-        """Write dependencies as a dot (graphviz) file."""
-        dep_info = self.linter.stats.dependencies
-        if not (
-            dep_info
-            and (
-                self.linter.config.import_graph
-                or self.linter.config.ext_import_graph
-                or self.linter.config.int_import_graph
-            )
+    def _report_dependencies_graph(self, sect, _, _dummy):
+        """write dependencies as a dot (graphviz) file"""
+        dep_info = self.stats["dependencies"]
+        if not dep_info or not (
+            self.config.import_graph
+            or self.config.ext_import_graph
+            or self.config.int_import_graph
         ):
             raise EmptyReportError()
-        filename = self.linter.config.import_graph
+        filename = self.config.import_graph
         if filename:
             _make_graph(filename, dep_info, sect, "")
-        filename = self.linter.config.ext_import_graph
+        filename = self.config.ext_import_graph
         if filename:
-            _make_graph(filename, self._external_dependencies_info, sect, "external ")
-        filename = self.linter.config.int_import_graph
+            _make_graph(filename, self._external_dependencies_info(), sect, "external ")
+        filename = self.config.int_import_graph
         if filename:
-            _make_graph(filename, self._internal_dependencies_info, sect, "internal ")
+            _make_graph(filename, self._internal_dependencies_info(), sect, "internal ")
 
-    def _filter_dependencies_graph(self, internal: bool) -> defaultdict[str, set[str]]:
-        """Build the internal or the external dependency graph."""
-        graph: defaultdict[str, set[str]] = defaultdict(set)
-        for importee, importers in self.linter.stats.dependencies.items():
+    def _filter_dependencies_graph(self, internal):
+        """build the internal or the external dependency graph"""
+        graph = collections.defaultdict(set)
+        for importee, importers in self.stats["dependencies"].items():
             for importer in importers:
                 package = self._module_pkg.get(importer, importer)
                 is_inside = importee.startswith(package)
-                if (is_inside and internal) or (not is_inside and not internal):
+                if is_inside and internal or not is_inside and not internal:
                     graph[importee].add(importer)
         return graph
 
-    @cached_property
-    def _external_dependencies_info(self) -> defaultdict[str, set[str]]:
-        """Return cached external dependencies information or build and
-        cache them.
+    @astroid.decorators.cached
+    def _external_dependencies_info(self):
+        """return cached external dependencies information or build and
+        cache them
         """
         return self._filter_dependencies_graph(internal=False)
 
-    @cached_property
-    def _internal_dependencies_info(self) -> defaultdict[str, set[str]]:
-        """Return cached internal dependencies information or build and
-        cache them.
+    @astroid.decorators.cached
+    def _internal_dependencies_info(self):
+        """return cached internal dependencies information or build and
+        cache them
         """
         return self._filter_dependencies_graph(internal=True)
 
-    def _check_wildcard_imports(
-        self, node: nodes.ImportFrom, imported_module: nodes.Module | None
-    ) -> None:
+    def _check_wildcard_imports(self, node, imported_module):
         if node.root().package:
             # Skip the check if in __init__.py issue #2026
             return
@@ -1326,26 +971,24 @@ class ImportsChecker(DeprecatedMixin, BaseChecker):
             if name == "*" and not wildcard_import_is_allowed:
                 self.add_message("wildcard-import", args=node.modname, node=node)
 
-    def _wildcard_import_is_allowed(self, imported_module: nodes.Module | None) -> bool:
+    def _wildcard_import_is_allowed(self, imported_module):
         return (
-            self.linter.config.allow_wildcard_with_all
+            self.config.allow_wildcard_with_all
             and imported_module is not None
             and "__all__" in imported_module.locals
         )
 
-    def _check_toplevel(self, node: ImportNode) -> None:
+    def _check_toplevel(self, node):
         """Check whether the import is made outside the module toplevel."""
         # If the scope of the import is a module, then obviously it is
         # not outside the module toplevel.
-        if isinstance(node.scope(), nodes.Module):
+        if isinstance(node.scope(), astroid.Module):
             return
 
         module_names = [
-            (
-                f"{node.modname}.{name[0]}"
-                if isinstance(node, nodes.ImportFrom)
-                else name[0]
-            )
+            f"{node.modname}.{name[0]}"
+            if isinstance(node, astroid.ImportFrom)
+            else name[0]
             for name in node.names
         ]
 
@@ -1360,5 +1003,6 @@ class ImportsChecker(DeprecatedMixin, BaseChecker):
             )
 
 
-def register(linter: PyLinter) -> None:
+def register(linter):
+    """required method to auto register this checker"""
     linter.register_checker(ImportsChecker(linter))

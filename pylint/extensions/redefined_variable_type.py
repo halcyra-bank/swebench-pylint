@@ -1,22 +1,25 @@
+# Copyright (c) 2016-2018, 2020 Claudiu Popa <pcmanticore@gmail.com>
+# Copyright (c) 2016 Glenn Matthews <glmatthe@cisco.com>
+# Copyright (c) 2018 Sushobhit <31987769+sushobhit27@users.noreply.github.com>
+# Copyright (c) 2018 Ville Skyttä <ville.skytta@iki.fi>
+# Copyright (c) 2019, 2021 Pierre Sassoulas <pierre.sassoulas@gmail.com>
+# Copyright (c) 2020 hippo91 <guillaume.peillex@gmail.com>
+# Copyright (c) 2020 Anthony Sottile <asottile@umich.edu>
+# Copyright (c) 2021 Marc Mueller <30130371+cdce8p@users.noreply.github.com>
+
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
 
-from __future__ import annotations
-
-from typing import TYPE_CHECKING
-
-from astroid import nodes
+import astroid
 
 from pylint.checkers import BaseChecker
-from pylint.checkers.utils import is_none, node_type, only_required_for_messages
-
-if TYPE_CHECKING:
-    from pylint.lint import PyLinter
+from pylint.checkers.utils import check_messages, is_none, node_type
+from pylint.constants import BUILTINS
+from pylint.interfaces import IAstroidChecker
 
 
 class MultipleTypesChecker(BaseChecker):
-    """Checks for variable type redefinition (NoneType excepted).
+    """Checks for variable type redefinitions (NoneType excepted)
 
     At a function, method, class or module scope
 
@@ -25,9 +28,11 @@ class MultipleTypesChecker(BaseChecker):
     - Currently, if an attribute is set to different types in 2 methods of a
       same class, it won't be detected (see functional test)
     - One could improve the support for inference on assignment with tuples,
-      ifexpr, etc. Also, it would be great to have support for inference on
+      ifexpr, etc. Also it would be great to have support for inference on
       str.split()
     """
+
+    __implements__ = IAstroidChecker
 
     name = "multiple_types"
     msgs = {
@@ -39,20 +44,20 @@ class MultipleTypesChecker(BaseChecker):
         )
     }
 
-    def visit_classdef(self, _: nodes.ClassDef) -> None:
+    def visit_classdef(self, _):
         self._assigns.append({})
 
-    @only_required_for_messages("redefined-variable-type")
-    def leave_classdef(self, _: nodes.ClassDef) -> None:
+    @check_messages("redefined-variable-type")
+    def leave_classdef(self, _):
         self._check_and_add_messages()
 
-    visit_functiondef = visit_asyncfunctiondef = visit_classdef
-    leave_functiondef = leave_asyncfunctiondef = leave_module = leave_classdef
+    visit_functiondef = visit_classdef
+    leave_functiondef = leave_module = leave_classdef
 
-    def visit_module(self, _: nodes.Module) -> None:
-        self._assigns: list[dict[str, list[tuple[nodes.Assign, str]]]] = [{}]
+    def visit_module(self, _):
+        self._assigns = [{}]
 
-    def _check_and_add_messages(self) -> None:
+    def _check_and_add_messages(self):
         assigns = self._assigns.pop()
         for name, args in assigns.items():
             if len(args) <= 1:
@@ -67,7 +72,7 @@ class MultipleTypesChecker(BaseChecker):
                 # this is not actually redefining.
                 orig_parent = orig_node.parent
                 redef_parent = redef_node.parent
-                if isinstance(orig_parent, nodes.If):
+                if isinstance(orig_parent, astroid.If):
                     if orig_parent == redef_parent:
                         if (
                             redef_node in orig_parent.orelse
@@ -76,12 +81,12 @@ class MultipleTypesChecker(BaseChecker):
                             orig_node, orig_type = redef_node, redef_type
                             continue
                     elif isinstance(
-                        redef_parent, nodes.If
-                    ) and redef_parent in orig_parent.nodes_of_class(nodes.If):
+                        redef_parent, astroid.If
+                    ) and redef_parent in orig_parent.nodes_of_class(astroid.If):
                         orig_node, orig_type = redef_node, redef_type
                         continue
-                orig_type = orig_type.replace("builtins.", "")
-                redef_type = redef_type.replace("builtins.", "")
+                orig_type = orig_type.replace(BUILTINS + ".", "")
+                redef_type = redef_type.replace(BUILTINS + ".", "")
                 self.add_message(
                     "redefined-variable-type",
                     node=redef_node,
@@ -89,13 +94,10 @@ class MultipleTypesChecker(BaseChecker):
                 )
                 break
 
-    def visit_assign(self, node: nodes.Assign) -> None:
+    def visit_assign(self, node):
         # we don't handle multiple assignment nor slice assignment
         target = node.targets[0]
-        if isinstance(target, (nodes.Tuple, nodes.Subscript)):
-            return
-        # The bare underscore conventionally discards unrelated results.
-        if isinstance(target, nodes.AssignName) and target.name == "_":
+        if isinstance(target, (astroid.Tuple, astroid.Subscript)):
             return
         # ignore NoneType
         if is_none(node):
@@ -107,5 +109,10 @@ class MultipleTypesChecker(BaseChecker):
             )
 
 
-def register(linter: PyLinter) -> None:
+def register(linter):
+    """Required method to auto register this checker.
+
+    :param linter: Main interface object for Pylint plugins
+    :type linter: Pylint object
+    """
     linter.register_checker(MultipleTypesChecker(linter))

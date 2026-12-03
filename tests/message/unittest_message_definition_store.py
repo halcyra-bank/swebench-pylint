@@ -1,21 +1,14 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
-
-from __future__ import annotations
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
 
 from contextlib import redirect_stdout
 from io import StringIO
 
 import pytest
-from pytest import CaptureFixture
 
 from pylint.checkers import BaseChecker
 from pylint.exceptions import InvalidMessageError, UnknownMessageError
-from pylint.lint.pylinter import PyLinter
 from pylint.message import MessageDefinition
-from pylint.message.message_definition_store import MessageDefinitionStore
-from pylint.typing import MessageDefinitionTuple
 
 
 @pytest.mark.parametrize(
@@ -26,8 +19,7 @@ from pylint.typing import MessageDefinitionTuple
                 "W1234": ("message one", "msg-symbol-one", "msg description"),
                 "W4321": ("message two", "msg-symbol-two", "msg description"),
             },
-            r"Inconsistent checker part in message id 'W4321' (expected 'x12xx' because we"
-            r" already had ['W1234']).",
+            r"Inconsistent checker part in message id 'W4321' (expected 'x12xx' because we already had ['W1234']).",
         ),
         (
             {
@@ -124,15 +116,8 @@ from pylint.typing import MessageDefinitionTuple
         ),
     ],
 )
-def test_register_error(
-    empty_store: MessageDefinitionStore,
-    messages: dict[str, MessageDefinitionTuple],
-    expected: str,
-) -> None:
+def test_register_error(empty_store, messages, expected):
     class Checker(BaseChecker):
-        def __init__(self) -> None:
-            super().__init__(PyLinter())
-
         name = "checker"
         msgs = messages
 
@@ -141,20 +126,12 @@ def test_register_error(
     assert str(cm.value) == expected
 
 
-def test_register_error_new_id_duplicate_of_new(
-    empty_store: MessageDefinitionStore,
-) -> None:
+def test_register_error_new_id_duplicate_of_new(empty_store):
     class CheckerOne(BaseChecker):
-        def __init__(self) -> None:
-            super().__init__(PyLinter())
-
         name = "checker_one"
         msgs = {"W1234": ("message one", "msg-symbol-one", "msg description.")}
 
     class CheckerTwo(BaseChecker):
-        def __init__(self) -> None:
-            super().__init__(PyLinter())
-
         name = "checker_two"
         msgs = {"W1234": ("message two", "msg-symbol-two", "another msg description.")}
 
@@ -166,13 +143,15 @@ def test_register_error_new_id_duplicate_of_new(
     )
 
 
-def test_format_help(capsys: CaptureFixture, store: MessageDefinitionStore) -> None:
+def test_format_help(capsys, store):
     store.help_message([])
     captured = capsys.readouterr()
     assert captured.out == ""
     store.help_message(["W1234", "E1234", "C1234"])
     captured = capsys.readouterr()
-    assert captured.out == """:msg-symbol (W1234): *message*
+    assert (
+        captured.out
+        == """:msg-symbol (W1234): *message*
   msg description. This message belongs to the achecker checker.
 
 :duplicate-keyword-arg (E1234): *Duplicate keyword argument %r in %s call*
@@ -183,14 +162,15 @@ def test_format_help(capsys: CaptureFixture, store: MessageDefinitionStore) -> N
 No such message id or symbol 'C1234'.
 
 """
+    )
 
 
-def test_get_msg_display_string(store: MessageDefinitionStore) -> None:
+def test_get_msg_display_string(store):
     assert store.get_msg_display_string("W1234") == "'msg-symbol'"
     assert store.get_msg_display_string("E1234") == "'duplicate-keyword-arg'"
 
 
-def test_check_message_id(store: MessageDefinitionStore) -> None:
+def test_check_message_id(store):
     w1234 = store.get_message_definitions("W1234")[0]
     w0001 = store.get_message_definitions("W0001")[0]
     e1234 = store.get_message_definitions("E1234")[0]
@@ -205,12 +185,10 @@ def test_check_message_id(store: MessageDefinitionStore) -> None:
 
 class TestMessageDefinitionStore:
     @staticmethod
-    def _compare_messages(
-        desc: str, msg: MessageDefinition, checkerref: bool = False
-    ) -> None:
+    def _compare_messages(desc, msg, checkerref=False):
         assert desc == msg.format_help(checkerref=checkerref)
 
-    def test_message_help(self, store: MessageDefinitionStore) -> None:
+    def test_message_help(self, store):
         message_definition = store.get_message_definitions("W1234")[0]
         self._compare_messages(
             """:msg-symbol (W1234): *message*
@@ -225,7 +203,7 @@ class TestMessageDefinitionStore:
             checkerref=False,
         )
 
-    def test_message_help_minmax(self, store: MessageDefinitionStore) -> None:
+    def test_message_help_minmax(self, store):
         # build the message manually to be python version independent
         message_definition = store.get_message_definitions("E1234")[0]
         self._compare_messages(
@@ -245,7 +223,7 @@ class TestMessageDefinitionStore:
         )
 
 
-def test_list_messages(store: MessageDefinitionStore) -> None:
+def test_list_messages(store):
     output = StringIO()
     with redirect_stdout(output):
         store.list_messages()
@@ -253,18 +231,15 @@ def test_list_messages(store: MessageDefinitionStore) -> None:
     assert ":msg-symbol (W1234): *message*" in output.getvalue()
 
 
-def test_renamed_message_register(store: MessageDefinitionStore) -> None:
+def test_renamed_message_register(store):
     assert store.get_message_definitions("W0001")[0].symbol == "msg-symbol"
     assert store.get_message_definitions("old-symbol")[0].symbol == "msg-symbol"
 
 
-def test_multiple_child_of_old_name(store: MessageDefinitionStore) -> None:
+def test_multiple_child_of_old_name(store):
     """We can define multiple name with the same old name."""
 
     class FamillyChecker(BaseChecker):
-        def __init__(self) -> None:
-            super().__init__(PyLinter())
-
         name = "famillychecker"
         msgs = {
             "W1235": (
@@ -288,5 +263,7 @@ def test_multiple_child_of_old_name(store: MessageDefinitionStore) -> None:
     assert len(mother) == 2
     assert len(child) == 1
     assert len(other_child) == 1
-    assert child[0] in mother
-    assert other_child[0] in mother
+    child = child[0]
+    other_child = other_child[0]
+    assert child in mother
+    assert other_child in mother

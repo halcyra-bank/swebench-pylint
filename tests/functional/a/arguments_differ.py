@@ -1,7 +1,7 @@
 """Test that we are emitting arguments-differ when the arguments are different."""
-# pylint: disable=missing-docstring, too-few-public-methods, unused-argument,useless-super-delegation, unused-private-member
+# pylint: disable=missing-docstring, too-few-public-methods, unused-argument,useless-super-delegation, useless-object-inheritance, unused-private-member
 
-class Parent:
+class Parent(object):
 
     def test(self):
         pass
@@ -13,7 +13,7 @@ class Child(Parent):
         pass
 
 
-class ParentDefaults:
+class ParentDefaults(object):
 
     def test(self, arg=None, barg=None):
         pass
@@ -24,7 +24,7 @@ class ChildDefaults(ParentDefaults):
         pass
 
 
-class Classmethod:
+class Classmethod(object):
 
     @classmethod
     def func(cls, data):
@@ -54,7 +54,7 @@ class Builtins(dict):
         pass
 
 
-class Varargs:
+class Varargs(object):
 
     def has_kwargs(self, arg, **kwargs):
         pass
@@ -72,7 +72,7 @@ class VarargsChild(Varargs):
         "Addition of kwargs does not violate LSP, but first argument's name has changed."
 
 
-class Super:
+class Super(object):
     def __init__(self):
         pass
 
@@ -108,7 +108,7 @@ class Sub(Super):
         pass
 
 
-class Staticmethod:
+class Staticmethod(object):
 
     @staticmethod
     def func(data):
@@ -122,7 +122,7 @@ class StaticmethodChild(Staticmethod):
         return data
 
 
-class Property:
+class Property(object):
 
     @property
     def close(self):
@@ -141,35 +141,27 @@ class PropertySetter(Property):
 
 class StaticmethodChild2(Staticmethod):
 
-    def func(self, data):  # [arguments-differ]
+    def func(self, data):
         super().func(data)
 
 
-class SuperClass:
+class SuperClass(object):
 
     @staticmethod
     def impl(arg1, arg2, **kwargs):
         return arg1 + arg2
 
-    def should_have_been_decorated_as_static(arg1, arg2):  # pylint: disable=no-self-argument
-        return arg1 + arg2
-
 
 class MyClass(SuperClass):
 
-    @staticmethod
-    def impl(*args, **kwargs):
+    def impl(self, *args, **kwargs):
         """
         Acceptable use of vararg in subclass because it does not violate LSP.
         """
         super().impl(*args, **kwargs)
 
-    @staticmethod
-    def should_have_been_decorated_as_static(arg1, arg2):
-        return arg1 + arg2
 
-
-class FirstHasArgs:
+class FirstHasArgs(object):
 
     def test(self, *args):
         pass
@@ -181,7 +173,7 @@ class SecondChangesArgs(FirstHasArgs):
         pass
 
 
-class Positional:
+class Positional(object):
 
     def test(self, first, second):
         pass
@@ -195,7 +187,7 @@ class PositionalChild(Positional):
         """
         super().test(args[0], args[1])
 
-class Mixed:
+class Mixed(object):
 
     def mixed(self, first, second, *, third, fourth):
         pass
@@ -219,7 +211,7 @@ class MixedChild2(Mixed):
         super().mixed(first, *args, third, **kwargs)
 
 
-class HasSpecialMethod:
+class HasSpecialMethod(object):
 
     def __getitem__(self, key):
         return key
@@ -232,7 +224,7 @@ class OverridesSpecialMethod(HasSpecialMethod):
         return cheie + 1
 
 
-class ParentClass:
+class ParentClass(object):
 
     def meth(self, arg, arg1):
         raise NotImplementedError
@@ -246,12 +238,11 @@ class ChildClass(ParentClass):
         pass
 
 
-# https://github.com/pylint-dev/pylint/issues/4443
+# https://github.com/PyCQA/pylint/issues/4443
 # Some valid overwrites with type annotations
 
 import typing  # pylint: disable=wrong-import-position
 from typing import Dict  # pylint: disable=wrong-import-position
-
 
 class ParentT1:
     def func(self, user_input: Dict[str, int]) -> None:
@@ -280,7 +271,7 @@ class ChildT3(ParentT3):
     def func(self, user_input: FooT1) -> None:
         pass
 
-# Keyword and positional overrides
+# Keyword and positional overriddes
 class AbstractFoo:
 
     def kwonly_1(self, first, *, second, third):
@@ -327,126 +318,3 @@ class Foo2(AbstractFoo):
 
     def kwonly_6(self, first, *args, **kwargs):  # valid override
         "One positional with the rest variadics to pass through parent params"
-
-
-# Adding arguments with default values to a child class is valid
-# See:
-# https://github.com/pylint-dev/pylint/issues/1556
-# https://github.com/pylint-dev/pylint/issues/5338
-
-
-class BaseClass:
-    def method(self, arg: str):
-        print(self, arg)
-
-
-class DerivedClassWithAnnotation(BaseClass):
-    def method(self, arg: str, param1: int = 42, *, param2: int = 42):
-        print(arg, param1, param2)
-
-
-class DerivedClassWithoutAnnotation(BaseClass):
-    def method(self, arg, param1=42, *, param2=42):
-        print(arg, param1, param2)
-
-
-class AClass:
-    def method(self, *, arg1):
-        print(self)
-
-
-class ClassWithNewNonDefaultKeywordOnly(AClass):
-    def method(self, *, arg2, arg1=None):  # [arguments-differ]
-        ...
-
-
-# Exclude `__init_subclass__` from the check:
-class InitSubclassParent:
-    def __init_subclass__(cls, *args, **kwargs):
-        ...
-
-class InitSubclassChild(InitSubclassParent):
-    def __init_subclass__(cls, /, **kwargs) -> None:
-        super().__init_subclass__(**kwargs)
-
-
-# A special method called through the base class keeps the same
-# number of parameters:
-class CallParent:
-    def __call__(self, arg1, arg2):
-        ...
-
-class CallChild(CallParent):
-    def __call__(self, arg1, arg2, arg3):  # [arguments-differ]
-        ...
-
-
-# ... but widening it with variadics is fine, every base call still works:
-class CallChildWithVarargs(CallParent):
-    def __call__(self, *args):
-        ...
-
-
-# Exclude `__new__` from the check:
-class NewParent:
-    def __new__(cls, arg1):
-        return object.__new__(cls)
-
-class NewChild(NewParent):
-    def __new__(cls, arg1, arg2):
-        return object.__new__(cls)
-
-
-# https://github.com/pylint-dev/pylint/issues/9804
-# ``__post_init__`` receives the dataclass's ``InitVar`` fields, so an override
-# that adds parameters for them does not change how it is called.
-from dataclasses import InitVar, dataclass  # pylint: disable=wrong-import-position
-
-
-@dataclass
-class PostInitParent:
-    x: int
-
-    def __post_init__(self):
-        self.x += 1
-
-
-@dataclass
-class PostInitChild(PostInitParent):
-    y: InitVar[int]
-
-    def __post_init__(self, y):
-        super().__post_init__()
-        self.x += y
-
-
-# Regression test for https://github.com/pylint-dev/pylint/issues/11567
-# Positional-only parameters are positional parameters too.
-class PosonlyBase:
-    def method(self, key):
-        return key
-
-
-class PosonlyChild(PosonlyBase):
-    def method(self, key, /):
-        return key
-
-
-class PosonlyMixedBase:
-    def method(self, first, second):
-        return first, second
-
-
-class PosonlyMixedChild(PosonlyMixedBase):
-    def method(self, first, /, second):
-        return first, second
-
-
-class PosonlyMissingBase:
-    def method(self, first, second):
-        return first, second
-
-
-class PosonlyMissingChild(PosonlyMissingBase):
-    def method(self, first, /):  # [arguments-differ]
-        return first

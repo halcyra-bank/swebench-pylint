@@ -1,7 +1,7 @@
 """ Various tests for class members access. """
-# pylint: disable=too-few-public-methods,import-error,missing-docstring, wrong-import-position,wrong-import-order, unnecessary-dunder-call
+# pylint: disable=too-few-public-methods,import-error,no-init,missing-docstring, wrong-import-position,wrong-import-order, useless-object-inheritance
 from missing import Missing
-class MyClass:
+class MyClass(object):
     """class docstring"""
 
     def __init__(self):
@@ -16,7 +16,7 @@ class MyClass:
         self.nonexistent1.truc() # [no-member]
         self.nonexistent2[1] = 'hehe' # [no-member]
 
-class XYZMixin:
+class XYZMixin(object):
     """access to undefined members should be ignored in mixin classes by
     default
     """
@@ -24,23 +24,23 @@ class XYZMixin:
         print(self.nonexistent)
 
 
-class NewClass:
+class NewClass(object):
     """use object.__setattr__"""
     def __init__(self):
         self.__setattr__('toto', 'tutu')
 
 from abc import ABCMeta
 
-class TestMetaclass(metaclass=ABCMeta):
+class TestMetaclass(object, metaclass=ABCMeta):
     """ Test attribute access for metaclasses. """
 
 class Metaclass(type):
     """ metaclass """
     @classmethod
-    def test(mcs):
+    def test(cls):
         """ classmethod """
 
-class UsingMetaclass(metaclass=Metaclass):
+class UsingMetaclass(object, metaclass=Metaclass):
     """ empty """
 
 TestMetaclass.register(int)
@@ -55,7 +55,7 @@ class NoKnownBases(Missing):
 NoKnownBases().lalala()
 
 
-class MetaClass:
+class MetaClass(object):
     """Look some methods in the implicit metaclass."""
 
     @classmethod

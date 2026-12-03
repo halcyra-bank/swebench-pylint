@@ -1,9 +1,9 @@
 """Tests that onjects used in a with statement implement context manager protocol"""
 
 # pylint: disable=too-few-public-methods, invalid-name, import-error, missing-docstring
-# pylint: disable=wrong-import-position
+# pylint: disable=no-init,wrong-import-position, useless-object-inheritance
 # Tests no messages for objects that implement the protocol
-class Manager:
+class Manager(object):
     def __enter__(self):
         pass
     def __exit__(self, type_, value, traceback):
@@ -18,7 +18,7 @@ with AnotherManager():
 
 
 # Tests message for class that doesn't implement the protocol
-class NotAManager:
+class NotAManager(object):
     pass
 with NotAManager():  #[not-context-manager]
     pass
@@ -70,7 +70,7 @@ with wrapper():
 
 # Tests for properties returning managers.
 
-class Property:
+class Property(object):
 
     @property
     def ctx(self):
@@ -98,7 +98,7 @@ with TestKnownBases():
     pass
 
 # Ignore mixins.
-class ManagerMixin:
+class ManagerMixin(object):
     def test(self):
         with self:
             pass
@@ -132,7 +132,4 @@ def not_context_manager():
     return other_indirect_func()
 
 with not_context_manager(): # [not-context-manager]
-    pass
-
-with slice(None): # [not-context-manager]
     pass

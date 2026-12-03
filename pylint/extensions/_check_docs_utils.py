@@ -1,24 +1,36 @@
+# Copyright (c) 2016-2020 Claudiu Popa <pcmanticore@gmail.com>
+# Copyright (c) 2016-2019 Ashley Whetter <ashley@awhetter.co.uk>
+# Copyright (c) 2016 Yuri Bochkarev <baltazar.bz@gmail.com>
+# Copyright (c) 2016 Glenn Matthews <glenn@e-dad.net>
+# Copyright (c) 2016 Moises Lopez <moylop260@vauxoo.com>
+# Copyright (c) 2017, 2020 hippo91 <guillaume.peillex@gmail.com>
+# Copyright (c) 2017 Mitar <mitar.github@tnode.com>
+# Copyright (c) 2018, 2020 Anthony Sottile <asottile@umich.edu>
+# Copyright (c) 2018 Jim Robertson <jrobertson98atx@gmail.com>
+# Copyright (c) 2018 ssolanki <sushobhitsolanki@gmail.com>
+# Copyright (c) 2018 Mitchell T.H. Young <mitchelly@gmail.com>
+# Copyright (c) 2018 Adrian Chirieac <chirieacam@gmail.com>
+# Copyright (c) 2019 Hugo van Kemenade <hugovk@users.noreply.github.com>
+# Copyright (c) 2019 Danny Hermes <daniel.j.hermes@gmail.com>
+# Copyright (c) 2019 Zeb Nicholls <zebedee.nicholls@climate-energy-college.org>
+# Copyright (c) 2021 Pierre Sassoulas <pierre.sassoulas@gmail.com>
+# Copyright (c) 2021 Marc Mueller <30130371+cdce8p@users.noreply.github.com>
+
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
 
 """Utility methods for docstring checking."""
 
-from __future__ import annotations
-
-import itertools
 import re
-from collections.abc import Iterable
+from typing import List
 
 import astroid
-from astroid import bases, nodes
-from astroid.util import UninferableBase
 
 from pylint.checkers import utils
 
 
-def space_indentation(s: str) -> int:
-    """The number of leading spaces in a string.
+def space_indentation(s):
+    """The number of leading spaces in a string
 
     :param str s: input string
 
@@ -28,7 +40,7 @@ def space_indentation(s: str) -> int:
     return len(s) - len(s.lstrip(" "))
 
 
-def get_setters_property_name(node: nodes.FunctionDef) -> str | None:
+def get_setters_property_name(node):
     """Get the name of the property that the given node is a setter for.
 
     :param node: The node to get the property name for.
@@ -40,19 +52,22 @@ def get_setters_property_name(node: nodes.FunctionDef) -> str | None:
     """
     decorators = node.decorators.nodes if node.decorators else []
     for decorator in decorators:
-        match decorator:
-            case nodes.Attribute(attrname="setter", expr=nodes.Name(name=name)):
-                return name  # type: ignore[no-any-return]
+        if (
+            isinstance(decorator, astroid.Attribute)
+            and decorator.attrname == "setter"
+            and isinstance(decorator.expr, astroid.Name)
+        ):
+            return decorator.expr.name
     return None
 
 
-def get_setters_property(node: nodes.FunctionDef) -> nodes.FunctionDef | None:
+def get_setters_property(node):
     """Get the property node for the given setter node.
 
     :param node: The node to get the property for.
-    :type node: nodes.FunctionDef
+    :type node: astroid.FunctionDef
 
-    :rtype: nodes.FunctionDef or None
+    :rtype: astroid.FunctionDef or None
     :returns: The node relating to the property of the given setter node,
         or None if one could not be found.
     """
@@ -61,7 +76,7 @@ def get_setters_property(node: nodes.FunctionDef) -> nodes.FunctionDef | None:
     property_name = get_setters_property_name(node)
     class_node = utils.node_frame_class(node)
     if property_name and class_node:
-        class_attrs: list[nodes.FunctionDef] = class_node.getattr(node.name)
+        class_attrs = class_node.getattr(node.name)
         for attr in class_attrs:
             if utils.decorated_with_property(attr):
                 property_ = attr
@@ -70,201 +85,90 @@ def get_setters_property(node: nodes.FunctionDef) -> nodes.FunctionDef | None:
     return property_
 
 
-def returns_something(return_node: nodes.Return) -> bool:
+def returns_something(return_node):
     """Check if a return node returns a value other than None.
 
     :param return_node: The return node to check.
-    :type return_node: nodes.Return
+    :type return_node: astroid.Return
 
     :rtype: bool
     :return: True if the return node returns a value other than None,
         False otherwise.
     """
     returns = return_node.value
-    return not (
-        returns is None or (isinstance(returns, nodes.Const) and returns.value is None)
-    )
+
+    if returns is None:
+        return False
+
+    return not (isinstance(returns, astroid.Const) and returns.value is None)
 
 
-def _get_raise_target(node: nodes.NodeNG) -> nodes.NodeNG | UninferableBase | None:
-    match node.exc:
-        case nodes.Call(func=nodes.Name() | nodes.Attribute() as func):
+def _get_raise_target(node):
+    if isinstance(node.exc, astroid.Call):
+        func = node.exc.func
+        if isinstance(func, (astroid.Name, astroid.Attribute)):
             return utils.safe_infer(func)
     return None
 
 
-def _split_multiple_exc_types(target: str) -> list[str]:
+def _split_multiple_exc_types(target: str) -> List[str]:
     delimiters = r"(\s*,(?:\s*or\s)?\s*|\s+or\s+)"
     return re.split(delimiters, target)
 
 
-def possible_exc_types(node: nodes.NodeNG) -> set[nodes.ClassDef]:
-    """Gets all the possible raised exception types for the given raise node.
+def possible_exc_types(node):
+    """
+    Gets all of the possible raised exception types for the given raise node.
 
     .. note::
 
         Caught exception types are ignored.
 
+
     :param node: The raise node to find exception types for.
+    :type node: astroid.node_classes.NodeNG
 
     :returns: A list of exception types possibly raised by :param:`node`.
+    :rtype: set(str)
     """
-    exceptions = []
-    if isinstance(node.exc, nodes.Name):
+    excs = []
+    if isinstance(node.exc, astroid.Name):
         inferred = utils.safe_infer(node.exc)
         if inferred:
-            exceptions = [inferred]
+            excs = [inferred.name]
     elif node.exc is None:
         handler = node.parent
-        while handler and not isinstance(handler, nodes.ExceptHandler):
+        while handler and not isinstance(handler, astroid.ExceptHandler):
             handler = handler.parent
 
         if handler and handler.type:
-            try:
-                for exception in astroid.unpack_infer(handler.type):
-                    if not isinstance(exception, UninferableBase):
-                        exceptions.append(exception)
-            except astroid.InferenceError:
-                pass
+            inferred_excs = astroid.unpack_infer(handler.type)
+            excs = (exc.name for exc in inferred_excs if exc is not astroid.Uninferable)
     else:
-        match target := _get_raise_target(node):
-            case nodes.ClassDef():
-                exceptions = [target]
-            case nodes.FunctionDef():
-                for ret in target.nodes_of_class(nodes.Return):
-                    if ret.value is None:
-                        continue
-                    if ret.frame() != target:
-                        # return from inner function - ignore it
-                        continue
+        target = _get_raise_target(node)
+        if isinstance(target, astroid.ClassDef):
+            excs = [target.name]
+        elif isinstance(target, astroid.FunctionDef):
+            for ret in target.nodes_of_class(astroid.Return):
+                if ret.frame() != target:
+                    # return from inner function - ignore it
+                    continue
 
-                    val = utils.safe_infer(ret.value)
-                    if val and utils.inherit_from_std_ex(val):
-                        match val:
-                            case nodes.ClassDef():
-                                exceptions.append(val)
-                            case astroid.Instance():
-                                exceptions.append(val.getattr("__class__")[0])
+                val = utils.safe_infer(ret.value)
+                if (
+                    val
+                    and isinstance(val, (astroid.Instance, astroid.ClassDef))
+                    and utils.inherit_from_std_ex(val)
+                ):
+                    excs.append(val.name)
 
     try:
-        return {
-            exc
-            for exc in exceptions
-            # Inference is not restricted to exception classes: ``raise sum``
-            # infers to a FunctionDef and ``raise os`` to a Module, neither of
-            # which implements ``ancestors()``. ``Instance`` is kept because it
-            # proxies ``name`` and ``ancestors`` to the class it wraps.
-            if isinstance(exc, (nodes.ClassDef, bases.Instance))
-            and not utils.node_ignores_exception(node, exc.name)
-        }
+        return {exc for exc in excs if not utils.node_ignores_exception(node, exc)}
     except astroid.InferenceError:
         return set()
 
 
-def _is_ellipsis(node: nodes.NodeNG) -> bool:
-    return isinstance(node, nodes.Const) and node.value == Ellipsis
-
-
-def _merge_annotations(
-    annotations: Iterable[nodes.NodeNG], comment_annotations: Iterable[nodes.NodeNG]
-) -> Iterable[nodes.NodeNG | None]:
-    for ann, comment_ann in itertools.zip_longest(annotations, comment_annotations):
-        if ann and not _is_ellipsis(ann):
-            yield ann
-        elif comment_ann and not _is_ellipsis(comment_ann):
-            yield comment_ann
-        else:
-            yield None
-
-
-def _annotations_list(args_node: nodes.Arguments) -> list[nodes.NodeNG]:
-    """Get a merged list of annotations.
-
-    The annotations can come from:
-
-    * Real type annotations.
-    * A type comment on the function.
-    * A type common on the individual argument.
-
-    :param args_node: The node to get the annotations for.
-    :returns: The annotations.
-    """
-    plain_annotations = args_node.annotations or ()
-    func_comment_annotations = args_node.parent.type_comment_args or ()
-    comment_annotations = args_node.type_comment_posonlyargs
-    comment_annotations += args_node.type_comment_args or []
-    comment_annotations += args_node.type_comment_kwonlyargs
-    return list(
-        _merge_annotations(
-            plain_annotations,
-            _merge_annotations(func_comment_annotations, comment_annotations),
-        )
-    )
-
-
-def args_with_annotation(args_node: nodes.Arguments) -> set[str]:
-    result = set()
-    annotations = _annotations_list(args_node)
-    annotation_offset = 0
-
-    if args_node.posonlyargs:
-        posonlyargs_annotations = args_node.posonlyargs_annotations
-        if not any(args_node.posonlyargs_annotations):
-            num_args = len(args_node.posonlyargs)
-            posonlyargs_annotations = annotations[
-                annotation_offset : annotation_offset + num_args
-            ]
-            annotation_offset += num_args
-
-        for arg, annotation in zip(args_node.posonlyargs, posonlyargs_annotations):
-            if annotation:
-                result.add(arg.name)
-
-    if args_node.args:
-        num_args = len(args_node.args)
-        for arg, annotation in zip(
-            args_node.args,
-            annotations[annotation_offset : annotation_offset + num_args],
-        ):
-            if annotation:
-                result.add(arg.name)
-
-        annotation_offset += num_args
-
-    if args_node.vararg:
-        if args_node.varargannotation:
-            result.add(args_node.vararg)
-        elif len(annotations) > annotation_offset and annotations[annotation_offset]:
-            result.add(args_node.vararg)
-            annotation_offset += 1
-
-    if args_node.kwonlyargs:
-        kwonlyargs_annotations = args_node.kwonlyargs_annotations
-        if not any(args_node.kwonlyargs_annotations):
-            num_args = len(args_node.kwonlyargs)
-            kwonlyargs_annotations = annotations[
-                annotation_offset : annotation_offset + num_args
-            ]
-            annotation_offset += num_args
-
-        for arg, annotation in zip(args_node.kwonlyargs, kwonlyargs_annotations):
-            if annotation:
-                result.add(arg.name)
-
-    if args_node.kwarg:
-        if args_node.kwargannotation:
-            result.add(args_node.kwarg)
-        elif len(annotations) > annotation_offset and annotations[annotation_offset]:
-            result.add(args_node.kwarg)
-            annotation_offset += 1
-
-    return result
-
-
-def docstringify(
-    docstring: nodes.Const | None, default_type: str = "default"
-) -> Docstring:
-    best_match = (0, DOCSTRING_TYPES.get(default_type, Docstring)(docstring))
+def docstringify(docstring, default_type="default"):
     for docstring_type in (
         SphinxDocstring,
         EpytextDocstring,
@@ -272,11 +176,11 @@ def docstringify(
         NumpyDocstring,
     ):
         instance = docstring_type(docstring)
-        matching_sections = instance.matching_sections()
-        if matching_sections > best_match[0]:
-            best_match = (matching_sections, instance)
+        if instance.is_valid():
+            return instance
 
-    return best_match[1]
+    docstring_type = DOCSTRING_TYPES.get(default_type, Docstring)
+    return docstring_type(docstring)
 
 
 class Docstring:
@@ -284,7 +188,7 @@ class Docstring:
         r"""
         For\s+the\s+(other)?\s*parameters\s*,\s+see
         """,
-        re.VERBOSE | re.DOTALL,
+        re.X | re.S,
     )
 
     supports_yields: bool = False
@@ -294,45 +198,45 @@ class Docstring:
     """
 
     # These methods are designed to be overridden
-    def __init__(self, doc: nodes.Const | None) -> None:
-        docstring: str = doc.value if doc else ""
-        self.doc = docstring.expandtabs()
+    # pylint: disable=no-self-use
+    def __init__(self, doc):
+        doc = doc or ""
+        self.doc = doc.expandtabs()
 
     def __repr__(self) -> str:
         return f"<{self.__class__.__name__}:'''{self.doc}'''>"
 
-    def matching_sections(self) -> int:
-        """Returns the number of matching docstring sections."""
-        return 0
+    def is_valid(self):
+        return False
 
-    def exceptions(self) -> set[str]:
+    def exceptions(self):
         return set()
 
-    def has_params(self) -> bool:
+    def has_params(self):
         return False
 
-    def has_returns(self) -> bool:
+    def has_returns(self):
         return False
 
-    def has_rtype(self) -> bool:
+    def has_rtype(self):
         return False
 
-    def has_property_returns(self) -> bool:
+    def has_property_returns(self):
         return False
 
-    def has_property_type(self) -> bool:
+    def has_property_type(self):
         return False
 
-    def has_yields(self) -> bool:
+    def has_yields(self):
         return False
 
-    def has_yields_type(self) -> bool:
+    def has_yields_type(self):
         return False
 
-    def match_param_docs(self) -> tuple[set[str], set[str]]:
+    def match_param_docs(self):
         return set(), set()
 
-    def params_documented_elsewhere(self) -> bool:
+    def params_documented_elsewhere(self):
         return self.re_for_parameters_see.search(self.doc) is not None
 
 
@@ -342,22 +246,28 @@ class SphinxDocstring(Docstring):
         \w(?:\w|\.[^\.])*    # Valid python name
         """
 
-    re_simple_container_type = rf"""
-        {re_type}                     # a container type
+    re_simple_container_type = r"""
+        {type}                        # a container type
         [\(\[] [^\n\s]+ [\)\]]        # with the contents of the container
-    """
+    """.format(
+        type=re_type
+    )
 
-    re_multiple_simple_type = rf"""
-        (?:{re_simple_container_type}|{re_type})
-        (?:(?:\s+(?:of|or)\s+|\s*,\s*|\s+\|\s+)(?:{re_simple_container_type}|{re_type}))*
-    """
+    re_multiple_simple_type = r"""
+        (?:{container_type}|{type})
+        (?:(?:\s+(?:of|or)\s+|\s*,\s*)(?:{container_type}|{type}))*
+    """.format(
+        type=re_type, container_type=re_simple_container_type
+    )
 
-    re_xref = rf"""
+    re_xref = r"""
         (?::\w+:)?                    # optional tag
-        `{re_type}`                   # what to reference
-        """
+        `{}`                         # what to reference
+        """.format(
+        re_type
+    )
 
-    re_param_raw = rf"""
+    re_param_raw = r"""
         :                       # initial colon
         (?:                     # Sphinx keywords
         param|parameter|
@@ -367,46 +277,52 @@ class SphinxDocstring(Docstring):
         \s+                     # whitespace
 
         (?:                     # optional type declaration
-        ({re_type}|{re_simple_container_type})
+        ({type}|{container_type})
         \s+
         )?
 
-        ((\\\*{{0,2}}\w+)|(\w+))  # Parameter name with potential asterisks
-        \s*                       # whitespace
-        :                         # final colon
-        """
-    re_param_in_docstring = re.compile(re_param_raw, re.VERBOSE | re.DOTALL)
-
-    re_type_raw = rf"""
-        :type                           # Sphinx keyword
-        \s+                             # whitespace
-        ({re_multiple_simple_type})     # Parameter name
-        \s*                             # whitespace
-        :                               # final colon
-        """
-    re_type_in_docstring = re.compile(re_type_raw, re.VERBOSE | re.DOTALL)
-
-    re_property_type_raw = rf"""
-        :type:                      # Sphinx keyword
-        \s+                         # whitespace
-        {re_multiple_simple_type}   # type declaration
-        """
-    re_property_type_in_docstring = re.compile(
-        re_property_type_raw, re.VERBOSE | re.DOTALL
+        (\w+)                   # Parameter name
+        \s*                     # whitespace
+        :                       # final colon
+        """.format(
+        type=re_type, container_type=re_simple_container_type
     )
+    re_param_in_docstring = re.compile(re_param_raw, re.X | re.S)
 
-    re_raise_raw = rf"""
-        :                               # initial colon
-        (?:                             # Sphinx keyword
+    re_type_raw = r"""
+        :type                   # Sphinx keyword
+        \s+                     # whitespace
+        ({type})                # Parameter name
+        \s*                     # whitespace
+        :                       # final colon
+        """.format(
+        type=re_multiple_simple_type
+    )
+    re_type_in_docstring = re.compile(re_type_raw, re.X | re.S)
+
+    re_property_type_raw = r"""
+        :type:                  # Sphinx keyword
+        \s+                     # whitespace
+        {type}                  # type declaration
+        """.format(
+        type=re_multiple_simple_type
+    )
+    re_property_type_in_docstring = re.compile(re_property_type_raw, re.X | re.S)
+
+    re_raise_raw = r"""
+        :                       # initial colon
+        (?:                     # Sphinx keyword
         raises?|
         except|exception
         )
-        \s+                             # whitespace
-        ({re_multiple_simple_type})     # exception type
-        \s*                             # whitespace
-        :                               # final colon
-        """
-    re_raise_in_docstring = re.compile(re_raise_raw, re.VERBOSE | re.DOTALL)
+        \s+                     # whitespace
+        ({type})                # exception type
+        \s*                     # whitespace
+        :                       # final colon
+        """.format(
+        type=re_multiple_simple_type
+    )
+    re_raise_in_docstring = re.compile(re_raise_raw, re.X | re.S)
 
     re_rtype_in_docstring = re.compile(r":rtype:")
 
@@ -414,21 +330,17 @@ class SphinxDocstring(Docstring):
 
     supports_yields = False
 
-    def matching_sections(self) -> int:
-        """Returns the number of matching docstring sections."""
-        return sum(
-            bool(i)
-            for i in (
-                self.re_param_in_docstring.search(self.doc),
-                self.re_raise_in_docstring.search(self.doc),
-                self.re_rtype_in_docstring.search(self.doc),
-                self.re_returns_in_docstring.search(self.doc),
-                self.re_property_type_in_docstring.search(self.doc),
-            )
+    def is_valid(self):
+        return bool(
+            self.re_param_in_docstring.search(self.doc)
+            or self.re_raise_in_docstring.search(self.doc)
+            or self.re_rtype_in_docstring.search(self.doc)
+            or self.re_returns_in_docstring.search(self.doc)
+            or self.re_property_type_in_docstring.search(self.doc)
         )
 
-    def exceptions(self) -> set[str]:
-        types: set[str] = set()
+    def exceptions(self):
+        types = set()
 
         for match in re.finditer(self.re_raise_in_docstring, self.doc):
             raise_type = match.group(1)
@@ -436,25 +348,25 @@ class SphinxDocstring(Docstring):
 
         return types
 
-    def has_params(self) -> bool:
+    def has_params(self):
         if not self.doc:
             return False
 
         return self.re_param_in_docstring.search(self.doc) is not None
 
-    def has_returns(self) -> bool:
+    def has_returns(self):
         if not self.doc:
             return False
 
         return bool(self.re_returns_in_docstring.search(self.doc))
 
-    def has_rtype(self) -> bool:
+    def has_rtype(self):
         if not self.doc:
             return False
 
         return bool(self.re_rtype_in_docstring.search(self.doc))
 
-    def has_property_returns(self) -> bool:
+    def has_property_returns(self):
         if not self.doc:
             return False
 
@@ -462,20 +374,18 @@ class SphinxDocstring(Docstring):
         # so the first line must not be a known directive.
         return not self.doc.lstrip().startswith(":")
 
-    def has_property_type(self) -> bool:
+    def has_property_type(self):
         if not self.doc:
             return False
 
         return bool(self.re_property_type_in_docstring.search(self.doc))
 
-    def match_param_docs(self) -> tuple[set[str], set[str]]:
+    def match_param_docs(self):
         params_with_doc = set()
         params_with_type = set()
 
         for match in re.finditer(self.re_param_in_docstring, self.doc):
             name = match.group(2)
-            # Remove escape characters necessary for asterisks
-            name = name.replace("\\", "")
             params_with_doc.add(name)
             param_type = match.group(1)
             if param_type is not None:
@@ -486,9 +396,8 @@ class SphinxDocstring(Docstring):
 
 
 class EpytextDocstring(SphinxDocstring):
-    """Epytext is similar to Sphinx.
-
-    See the docs:
+    """
+    Epytext is similar to Sphinx. See the docs:
         http://epydoc.sourceforge.net/epytext.html
         http://epydoc.sourceforge.net/fields.html#fields
 
@@ -498,20 +407,19 @@ class EpytextDocstring(SphinxDocstring):
     """
 
     re_param_in_docstring = re.compile(
-        SphinxDocstring.re_param_raw.replace(":", "@", 1), re.VERBOSE | re.DOTALL
+        SphinxDocstring.re_param_raw.replace(":", "@", 1), re.X | re.S
     )
 
     re_type_in_docstring = re.compile(
-        SphinxDocstring.re_type_raw.replace(":", "@", 1), re.VERBOSE | re.DOTALL
+        SphinxDocstring.re_type_raw.replace(":", "@", 1), re.X | re.S
     )
 
     re_property_type_in_docstring = re.compile(
-        SphinxDocstring.re_property_type_raw.replace(":", "@", 1),
-        re.VERBOSE | re.DOTALL,
+        SphinxDocstring.re_property_type_raw.replace(":", "@", 1), re.X | re.S
     )
 
     re_raise_in_docstring = re.compile(
-        SphinxDocstring.re_raise_raw.replace(":", "@", 1), re.VERBOSE | re.DOTALL
+        SphinxDocstring.re_raise_raw.replace(":", "@", 1), re.X | re.S
     )
 
     re_rtype_in_docstring = re.compile(
@@ -522,12 +430,12 @@ class EpytextDocstring(SphinxDocstring):
         )
         :                       # final colon
         """,
-        re.VERBOSE | re.DOTALL,
+        re.X | re.S,
     )
 
     re_returns_in_docstring = re.compile(r"@returns?:")
 
-    def has_property_returns(self) -> bool:
+    def has_property_returns(self):
         if not self.doc:
             return False
 
@@ -545,15 +453,19 @@ class GoogleDocstring(Docstring):
 
     re_xref = SphinxDocstring.re_xref
 
-    re_container_type = rf"""
-        (?:{re_type}|{re_xref})       # a container type
+    re_container_type = r"""
+        (?:{type}|{xref})             # a container type
         [\(\[] [^\n]+ [\)\]]          # with the contents of the container
-    """
+    """.format(
+        type=re_type, xref=re_xref
+    )
 
-    re_multiple_type = rf"""
-        (?:{re_container_type}|{re_type}|{re_xref})
-        (?:(?:\s+(?:of|or)\s+|\s*,\s*|\s+\|\s+)(?:{re_container_type}|{re_type}|{re_xref}))*
-    """
+    re_multiple_type = r"""
+        (?:{container_type}|{type}|{xref})
+        (?:(?:\s+(?:of|or)\s+|\s*,\s*)(?:{container_type}|{type}|{xref}))*
+    """.format(
+        type=re_type, xref=re_xref, container_type=re_container_type
+    )
 
     _re_section_template = r"""
         ^([ ]*)   {0} \s*:   \s*$     # Google parameter header
@@ -562,86 +474,90 @@ class GoogleDocstring(Docstring):
 
     re_param_section = re.compile(
         _re_section_template.format(r"(?:Args|Arguments|Parameters)"),
-        re.VERBOSE | re.DOTALL | re.MULTILINE,
+        re.X | re.S | re.M,
     )
 
     re_keyword_param_section = re.compile(
         _re_section_template.format(r"Keyword\s(?:Args|Arguments|Parameters)"),
-        re.VERBOSE | re.DOTALL | re.MULTILINE,
+        re.X | re.S | re.M,
     )
 
     re_param_line = re.compile(
-        rf"""
-        \s*  ((?:\\?\*{{0,2}})?[\w\\]+) # identifier potentially with asterisks or escaped `\`
+        r"""
+        \s*  \*{{0,2}}(\w+)             # identifier potentially with asterisks
         \s*  ( [(]
-            {re_multiple_type}
+            {type}
             (?:,\s+optional)?
             [)] )? \s* :                # optional type declaration
         \s*  (.*)                       # beginning of optional description
-    """,
-        re.VERBOSE | re.DOTALL | re.MULTILINE,
+    """.format(
+            type=re_multiple_type
+        ),
+        re.X | re.S | re.M,
     )
 
     re_raise_section = re.compile(
-        _re_section_template.format(r"Raises"), re.VERBOSE | re.DOTALL | re.MULTILINE
+        _re_section_template.format(r"Raises"), re.X | re.S | re.M
     )
 
     re_raise_line = re.compile(
-        rf"""
-        \s*  ({re_multiple_type}) \s* :  # identifier
+        r"""
+        \s*  ({type}) \s* :              # identifier
         \s*  (.*)                        # beginning of optional description
-    """,
-        re.VERBOSE | re.DOTALL | re.MULTILINE,
+    """.format(
+            type=re_multiple_type
+        ),
+        re.X | re.S | re.M,
     )
 
     re_returns_section = re.compile(
-        _re_section_template.format(r"Returns?"), re.VERBOSE | re.DOTALL | re.MULTILINE
+        _re_section_template.format(r"Returns?"), re.X | re.S | re.M
     )
 
     re_returns_line = re.compile(
-        rf"""
-        \s* ({re_multiple_type}:)?        # identifier
+        r"""
+        \s* ({type}:)?                    # identifier
         \s* (.*)                          # beginning of description
-    """,
-        re.VERBOSE | re.DOTALL | re.MULTILINE,
+    """.format(
+            type=re_multiple_type
+        ),
+        re.X | re.S | re.M,
     )
 
     re_property_returns_line = re.compile(
-        rf"""
-        ^{re_multiple_type}:           # identifier
+        r"""
+        ^{type}:                       # indentifier
         \s* (.*)                       # Summary line / description
-    """,
-        re.VERBOSE | re.DOTALL | re.MULTILINE,
+    """.format(
+            type=re_multiple_type
+        ),
+        re.X | re.S | re.M,
     )
 
     re_yields_section = re.compile(
-        _re_section_template.format(r"Yields?"), re.VERBOSE | re.DOTALL | re.MULTILINE
+        _re_section_template.format(r"Yields?"), re.X | re.S | re.M
     )
 
     re_yields_line = re_returns_line
 
     supports_yields = True
 
-    def matching_sections(self) -> int:
-        """Returns the number of matching docstring sections."""
-        return sum(
-            bool(i)
-            for i in (
-                self.re_param_section.search(self.doc),
-                self.re_raise_section.search(self.doc),
-                self.re_returns_section.search(self.doc),
-                self.re_yields_section.search(self.doc),
-                self.re_property_returns_line.search(self._first_line()),
-            )
+    def is_valid(self):
+        return bool(
+            self.re_param_section.search(self.doc)
+            or self.re_raise_section.search(self.doc)
+            or self.re_returns_section.search(self.doc)
+            or self.re_yields_section.search(self.doc)
+            or self.re_property_returns_line.search(self._first_line())
         )
 
-    def has_params(self) -> bool:
+    def has_params(self):
         if not self.doc:
             return False
 
         return self.re_param_section.search(self.doc) is not None
 
-    def has_returns(self) -> bool:
+    def has_returns(self):
         if not self.doc:
             return False
 
@@ -657,7 +573,7 @@ class GoogleDocstring(Docstring):
 
         return False
 
-    def has_rtype(self) -> bool:
+    def has_rtype(self):
         if not self.doc:
             return False
 
@@ -673,7 +589,7 @@ class GoogleDocstring(Docstring):
 
         return False
 
-    def has_property_returns(self) -> bool:
+    def has_property_returns(self):
         # The summary line is the return doc,
         # so the first line must not be a known directive.
         first_line = self._first_line()
@@ -684,13 +600,13 @@ class GoogleDocstring(Docstring):
             or self.re_yields_section.search(first_line)
         )
 
-    def has_property_type(self) -> bool:
+    def has_property_type(self):
         if not self.doc:
             return False
 
         return bool(self.re_property_returns_line.match(self._first_line()))
 
-    def has_yields(self) -> bool:
+    def has_yields(self):
         if not self.doc:
             return False
 
@@ -706,7 +622,7 @@ class GoogleDocstring(Docstring):
 
         return False
 
-    def has_yields_type(self) -> bool:
+    def has_yields_type(self):
         if not self.doc:
             return False
 
@@ -722,8 +638,8 @@ class GoogleDocstring(Docstring):
 
         return False
 
-    def exceptions(self) -> set[str]:
-        types: set[str] = set()
+    def exceptions(self):
+        types = set()
 
         entries = self._parse_section(self.re_raise_section)
         for entry in entries:
@@ -738,9 +654,9 @@ class GoogleDocstring(Docstring):
 
         return types
 
-    def match_param_docs(self) -> tuple[set[str], set[str]]:
-        params_with_doc: set[str] = set()
-        params_with_type: set[str] = set()
+    def match_param_docs(self):
+        params_with_doc = set()
+        params_with_type = set()
 
         entries = self._parse_section(self.re_param_section)
         entries.extend(self._parse_section(self.re_keyword_param_section))
@@ -750,12 +666,8 @@ class GoogleDocstring(Docstring):
                 continue
 
             param_name = match.group(1)
-            # Remove escape characters necessary for asterisks
-            param_name = param_name.replace("\\", "")
-
             param_type = match.group(2)
             param_desc = match.group(3)
-
             if param_type:
                 params_with_type.add(param_name)
 
@@ -764,28 +676,28 @@ class GoogleDocstring(Docstring):
 
         return params_with_doc, params_with_type
 
-    def _first_line(self) -> str:
+    def _first_line(self):
         return self.doc.lstrip().split("\n", 1)[0]
 
     @staticmethod
-    def min_section_indent(section_match: re.Match[str]) -> int:
+    def min_section_indent(section_match):
         return len(section_match.group(1)) + 1
 
     @staticmethod
-    def _is_section_header(_: str) -> bool:
+    def _is_section_header(_):
         # Google parsing does not need to detect section headers,
         # because it works off of indentation level only
         return False
 
-    def _parse_section(self, section_re: re.Pattern[str]) -> list[str]:
+    def _parse_section(self, section_re):
         section_match = section_re.search(self.doc)
         if section_match is None:
             return []
 
         min_indentation = self.min_section_indent(section_match)
 
-        entries: list[str] = []
-        entry: list[str] = []
+        entries = []
+        entry = []
         is_first = True
         for line in section_match.group(2).splitlines():
             if not line.strip():
@@ -826,101 +738,65 @@ class NumpyDocstring(GoogleDocstring):
 
     re_param_section = re.compile(
         _re_section_template.format(r"(?:Args|Arguments|Parameters)"),
-        re.VERBOSE | re.DOTALL | re.MULTILINE,
+        re.X | re.S | re.M,
     )
 
     re_param_line = re.compile(
         r"""
-        \s*  (?P<param_name>
-            \*{0,2}\w+                              # first identifier (with optional asterisks)
-            (?:\s*,\s*\*{0,2}\w+)*                  # additional identifiers (NumPy "a, b : type" idiom)
-        )
-        (?:
-            [ \t]* : [ \t]*                         # colon separator
-            (?P<param_type>[^\n]*?)                 # any type expression up to end of line
-            [ \t]*
-        )?
-        (?:\n|$)                                    # end of the name/type line
-        (?:
-            \s* (?P<param_desc>.*)                  # optional description
-        )?
-    """,
-        re.VERBOSE | re.DOTALL,
+        \s*  (\w+)                      # identifier
+        \s*  :
+        \s*  (?:({type})(?:,\s+optional)?)? # optional type declaration
+        \n                              # description starts on a new line
+        \s* (.*)                        # description
+    """.format(
+            type=GoogleDocstring.re_multiple_type
+        ),
+        re.X | re.S,
     )
 
     re_raise_section = re.compile(
-        _re_section_template.format(r"Raises"), re.VERBOSE | re.DOTALL | re.MULTILINE
+        _re_section_template.format(r"Raises"), re.X | re.S | re.M
     )
 
     re_raise_line = re.compile(
-        rf"""
-        \s* ({GoogleDocstring.re_type})$   # type declaration
-        \s* (.*)                           # optional description
-    """,
-        re.VERBOSE | re.DOTALL | re.MULTILINE,
+        r"""
+        \s* ({type})$   # type declaration
+        \s* (.*)        # optional description
+    """.format(
+            type=GoogleDocstring.re_type
+        ),
+        re.X | re.S | re.M,
     )
 
     re_returns_section = re.compile(
-        _re_section_template.format(r"Returns?"), re.VERBOSE | re.DOTALL | re.MULTILINE
+        _re_section_template.format(r"Returns?"), re.X | re.S | re.M
     )
 
     re_returns_line = re.compile(
-        rf"""
+        r"""
         \s* (?:\w+\s+:\s+)? # optional name
-        ({GoogleDocstring.re_multiple_type})$   # type declaration
-        \s* (.*)                                # optional description
-    """,
-        re.VERBOSE | re.DOTALL | re.MULTILINE,
+        ({type})$                         # type declaration
+        \s* (.*)                          # optional description
+    """.format(
+            type=GoogleDocstring.re_multiple_type
+        ),
+        re.X | re.S | re.M,
     )
 
     re_yields_section = re.compile(
-        _re_section_template.format(r"Yields?"), re.VERBOSE | re.DOTALL | re.MULTILINE
+        _re_section_template.format(r"Yields?"), re.X | re.S | re.M
     )
 
     re_yields_line = re_returns_line
 
     supports_yields = True
 
-    def match_param_docs(self) -> tuple[set[str], set[str]]:
-        """Matches parameter documentation section to parameter documentation rules."""
-        params_with_doc = set()
-        params_with_type = set()
-
-        entries = self._parse_section(self.re_param_section)
-        entries.extend(self._parse_section(self.re_keyword_param_section))
-        for entry in entries:
-            match = self.re_param_line.match(entry)
-            if not match:
-                continue
-
-            raw_names = match.group("param_name")
-            param_type = match.group("param_type")
-            param_desc = match.group("param_desc")
-            # If a single-line entry only has typing after the colon (no
-            # description on a following line), accept the typing as the
-            # description too — we are not trying to determine whether
-            # "a number type" is correct typing but we do accept it as typing
-            # as it is in the place where typing should be.
-            if not param_desc and param_type:
-                param_desc = param_type
-
-            # NumPy style permits documenting multiple identifiers per entry,
-            # e.g. ``a, b : array-like``. Apply the type/description to each.
-            for param_name in re.split(r"\s*,\s*", raw_names):
-                if param_type:
-                    params_with_type.add(param_name)
-
-                if param_desc:
-                    params_with_doc.add(param_name)
-
-        return params_with_doc, params_with_type
-
     @staticmethod
-    def min_section_indent(section_match: re.Match[str]) -> int:
+    def min_section_indent(section_match):
         return len(section_match.group(1))
 
     @staticmethod
-    def _is_section_header(line: str) -> bool:
+    def _is_section_header(line):
         return bool(re.match(r"\s*-+$", line))
 
 

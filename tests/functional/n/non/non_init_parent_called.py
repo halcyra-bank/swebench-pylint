@@ -1,31 +1,32 @@
 # pylint: disable=protected-access,import-self,too-few-public-methods,line-too-long
-# pylint: disable=wrong-import-order, unnecessary-dunder-call
+# pylint: disable=no-absolute-import,wrong-import-order, useless-object-inheritance,
 """test for call to __init__ from a non ancestor class
 """
+from __future__ import print_function
 from . import non_init_parent_called
-import nonexistent  # [import-error]
+import nonexistant  # [import-error]
+__revision__ = '$Id: non_init_parent_called.py,v 1.2 2004-09-29 08:35:13 syt Exp $'
 
-
-class AAAA:
+class AAAA(object):
     """ancestor 1"""
 
     def __init__(self):
         print('init', self)
         BBBBMixin.__init__(self)  # [non-parent-init-called]
 
-class BBBBMixin:
+class BBBBMixin(object):
     """ancestor 2"""
 
     def __init__(self):
         print('init', self)
 
-class CCC(BBBBMixin, non_init_parent_called.AAAA, non_init_parent_called.BBBB, nonexistent.AClass):  # [no-member]
+class CCC(BBBBMixin, non_init_parent_called.AAAA, non_init_parent_called.BBBB, nonexistant.AClass):  # [no-member]
     """mix different things, some inferable some not"""
     def __init__(self):
         BBBBMixin.__init__(self)
         non_init_parent_called.AAAA.__init__(self)
         non_init_parent_called.BBBB.__init__(self)  # [no-member]
-        nonexistent.AClass.__init__(self)
+        nonexistant.AClass.__init__(self)
 
 class DDDD(AAAA):
     """call superclass constructor in disjunct branches"""
@@ -45,6 +46,6 @@ class Super2(dict):
     """ Using the same idiom as Super, but without calling
     the __init__ method.
     """
-    def __init__(self):
+    def __init__(self):  # [super-init-not-called]
         base = super()
         base.__woohoo__()  # [no-member]

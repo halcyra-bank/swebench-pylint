@@ -1,1 +1,2 @@
-yield-inside-async-function:16:4:16:24:bad:Yield inside async function:UNDEFINED
+yield-inside-async-function:11::bad_coro:Yield inside async function
+yield-inside-async-function:12::bad_coro:Yield inside async function

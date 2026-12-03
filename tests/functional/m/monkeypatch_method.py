@@ -1,7 +1,7 @@
-# pylint: disable=missing-docstring,too-few-public-methods
+# pylint: disable=missing-docstring,too-few-public-methods, useless-object-inheritance
 '''Test that a function is considered a method when looked up through a class.'''
 
-class Clazz:
+class Clazz(object):
     'test class'
 
     def __init__(self, value):

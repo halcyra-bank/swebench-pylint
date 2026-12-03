@@ -1,2 +1,2 @@
 [testoptions]
-exclude_from_minimal_messages_config=true
+min_pyver=3.7

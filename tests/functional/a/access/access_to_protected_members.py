@@ -1,8 +1,9 @@
-# pylint: disable=too-few-public-methods, super-init-not-called
-# pylint: disable=no-classmethod-decorator
+# pylint: disable=too-few-public-methods, super-init-not-called, print-statement
+# pylint: disable=no-classmethod-decorator,useless-object-inheritance
 """Test external access to protected class members."""
+from __future__ import print_function
 
-class MyClass:
+class MyClass(object):
     """Class with protected members."""
     _cls_protected = 5
 
@@ -43,7 +44,7 @@ INST._cls_protected = 3  # [protected-access]
 print(INST._cls_protected)  # [protected-access]
 
 
-class Issue1031:
+class Issue1031(object):
     """Test for GitHub issue 1031"""
     _attr = 1
 
@@ -58,7 +59,7 @@ class Issue1031:
         return None
 
 
-class Issue1802:
+class Issue1802(object):
     """Test for GitHub issue 1802"""
     def __init__(self, value):
         self._foo = value
@@ -84,9 +85,9 @@ class Issue1802:
         Test a correct access as the access to protected member
         is inside a special method even if it is deeply nested
         """
-        if 2 > 1:  # pylint: disable=comparison-of-constants
+        if 2 > 1:
             if isinstance(other, self.__class__):
-                if "answer" == "42":  # pylint: disable=comparison-of-constants
+                if "answer" == "42":
                     return self._foo == other._foo
         return False
 
@@ -100,7 +101,7 @@ class Issue1802:
         return False
 
 
-class Issue1159OtherClass:
+class Issue1159OtherClass(object):
     """Test for GitHub issue 1159"""
 
     _foo = 0
@@ -109,7 +110,7 @@ class Issue1159OtherClass:
         self._bar = 0
 
 
-class Issue1159:
+class Issue1159(object):
     """Test for GitHub issue 1159"""
 
     _foo = 0
@@ -210,83 +211,3 @@ class Issue1159Subclass(Issue1159):
         instance = Issue1159OtherClass()
         instance._bar = 3  # [protected-access]
         _ = instance._foo  # [protected-access]
-
-
-class Issue3066:
-    """Test for GitHub issue 3066
-    Accessing of attributes/methods of inner and outer classes
-    https://github.com/pylint-dev/pylint/issues/3066"""
-
-    attr = 0
-    _attr = 1
-
-    @staticmethod
-    def _bar(i):
-        """Docstring."""
-
-    @staticmethod
-    def foobar(i):
-        """Test access from outer class"""
-        Issue3066._attr = 2
-        Issue3066.Aclass._attr = "y"  # [protected-access]
-        Issue3066.Aclass.Bclass._attr = "b"  # [protected-access]
-
-        Issue3066._bar(i)
-        Issue3066.Aclass._bar(i)  # [protected-access]
-        Issue3066.Aclass.Bclass._bar(i)  # [protected-access]
-
-    class Aclass:
-        """Inner class for GitHub issue 3066"""
-
-        _attr = "x"
-
-        @staticmethod
-        def foobar(i):
-            """Test access from inner class"""
-            Issue3066._attr = 2  # [protected-access]
-            Issue3066.Aclass._attr = "y"
-            Issue3066.Aclass.Bclass._attr = "b"  # [protected-access]
-
-            Issue3066._bar(i)  # [protected-access]
-            Issue3066.Aclass._bar(i)
-            Issue3066.Aclass.Bclass._bar(i)  # [protected-access]
-
-        @staticmethod
-        def _bar(i):
-            """Docstring."""
-
-        class Bclass:
-            """Inner inner class for GitHub issue 3066"""
-
-            _attr = "a"
-
-            @staticmethod
-            def foobar(i):
-                """Test access from inner inner class"""
-                Issue3066._attr = 2  # [protected-access]
-                Issue3066.Aclass._attr = "y"  # [protected-access]
-                Issue3066.Aclass.Bclass._attr = "b"
-
-                Issue3066._bar(i)  # [protected-access]
-                Issue3066.Aclass._bar(i)  # [protected-access]
-                Issue3066.Aclass.Bclass._bar(i)
-
-            @staticmethod
-            def _bar(i):
-                """Docstring."""
-
-
-class Issue11160:
-    """https://github.com/pylint-dev/pylint/issues/11160"""
-
-    _attr = None
-
-    def access_via_self_class(self):
-        """self.__class__ is equivalent to type(self) and should be accepted."""
-        if self.__class__._attr is None:
-            return self.__class__._attr
-        return None
-
-    def access_via_other_object_class(self, other):
-        """Accessing a protected member through another object's class warns."""
-        return other.__class__._attr  # [protected-access]

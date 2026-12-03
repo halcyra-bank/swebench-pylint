@@ -1,8 +1,9 @@
 """ds"""
 
 __revision__ = None
+# pylint: disable=useless-object-inheritance
 
-class SomeClass:
+class SomeClass(object):
     """cds"""
     doc = __doc__
 

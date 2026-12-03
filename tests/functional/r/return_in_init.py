@@ -1,24 +1,24 @@
-# pylint: disable=missing-docstring,too-few-public-methods,useless-return
+# pylint: disable=missing-docstring,too-few-public-methods,useless-return, useless-object-inheritance
 
-class MyClass:
+class MyClass(object):
 
     def __init__(self): # [return-in-init]
         return 1
 
-class MyClass2:
+class MyClass2(object):
     """dummy class"""
 
     def __init__(self):
         return
 
 
-class MyClass3:
+class MyClass3(object):
     """dummy class"""
 
     def __init__(self):
         return None
 
-class MyClass5:
+class MyClass5(object):
     """dummy class"""
 
     def __init__(self):

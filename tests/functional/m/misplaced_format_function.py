@@ -1,12 +1,12 @@
 """Test that format function is used only with string."""
 
 # pylint: disable=invalid-name, pointless-string-statement, line-too-long, no-member, disallowed-name, undefined-variable, missing-docstring, too-few-public-methods
-# pylint: disable=consider-using-f-string
+
 print('value: {}').format(123)  # [misplaced-format-function]
 print("value: {}").format(123)  # [misplaced-format-function]
 print('value: {}'.format(123))
 print('{} Come Forth!'.format('Lazarus'))
-print('He is my light and my salvation, of whom should I be afraid? => {}'.format('Psalm 27, 1'))
+print('Der Hem ist mein Licht und mein Heil, vor wem sollte ich mich furchten? => {}'.format('Psalm 27, 1'))
 print('123')
 print()
 s = 'value: {}'.format(123)

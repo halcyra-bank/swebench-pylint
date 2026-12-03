@@ -1,170 +1,116 @@
+# Copyright (c) 2006-2014 LOGILAB S.A. (Paris, FRANCE) <contact@logilab.fr>
+# Copyright (c) 2013-2014 Google, Inc.
+# Copyright (c) 2013 buck@yelp.com <buck@yelp.com>
+# Copyright (c) 2014-2020 Claudiu Popa <pcmanticore@gmail.com>
+# Copyright (c) 2014 Brett Cannon <brett@python.org>
+# Copyright (c) 2014 Arun Persaud <arun@nubati.net>
+# Copyright (c) 2015 Ionel Cristian Maries <contact@ionelmc.ro>
+# Copyright (c) 2016 Moises Lopez <moylop260@vauxoo.com>
+# Copyright (c) 2017-2018 Bryce Guinta <bryce.paul.guinta@gmail.com>
+# Copyright (c) 2018-2021 Pierre Sassoulas <pierre.sassoulas@gmail.com>
+# Copyright (c) 2018 ssolanki <sushobhitsolanki@gmail.com>
+# Copyright (c) 2019 Bruno P. Kinoshita <kinow@users.noreply.github.com>
+# Copyright (c) 2020 hippo91 <guillaume.peillex@gmail.com>
+# Copyright (c) 2021 Marc Mueller <30130371+cdce8p@users.noreply.github.com>
+
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
-
-from __future__ import annotations
-
-import abc
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
 import functools
-from collections.abc import Iterable, Sequence
 from inspect import cleandoc
-from tokenize import TokenInfo
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-from astroid import nodes
-
-from pylint.config.arguments_provider import _ArgumentsProvider
-from pylint.constants import _MSG_ORDER, MAIN_CHECKER_NAME, WarningScope
+from pylint.config import OptionsProviderMixIn
+from pylint.constants import _MSG_ORDER, WarningScope
 from pylint.exceptions import InvalidMessageError
-from pylint.interfaces import UNDEFINED, Confidence, _confidence_or_undefined
+from pylint.interfaces import UNDEFINED, IRawChecker, ITokenChecker, implements
 from pylint.message.message_definition import MessageDefinition
-from pylint.typing import (
-    ExtraMessageOptions,
-    MessageDefinitionTuple,
-    OptionDict,
-    Options,
-    ReportsCallable,
-)
 from pylint.utils import get_rst_section, get_rst_title
-from pylint.utils.utils import _escape_rst_backslashes
-
-if TYPE_CHECKING:
-    from pylint.lint import PyLinter
 
 
 @functools.total_ordering
-class BaseChecker(_ArgumentsProvider):
+class BaseChecker(OptionsProviderMixIn):
+
     # checker name (you may reuse an existing one)
     name: str = ""
+    # options level (0 will be displaying in --help, 1 in --long-help)
+    level = 1
     # ordered list of options to control the checker behaviour
-    options: Options = ()
+    options: Any = ()
     # messages issued by this checker
-    msgs: dict[str, MessageDefinitionTuple] = {}
+    msgs: Any = {}
     # reports issued by this checker
-    reports: tuple[tuple[str, str, ReportsCallable], ...] = ()
+    reports: Any = ()
     # mark this checker as enabled or not.
     enabled: bool = True
 
-    def __init__(self, linter: PyLinter) -> None:
-        """Checker instances should have the linter as argument."""
+    def __init__(self, linter=None):
+        """checker instances should have the linter as argument
+
+        :param ILinter linter: is an object implementing ILinter."""
         if self.name is not None:
             self.name = self.name.lower()
+        OptionsProviderMixIn.__init__(self)
         self.linter = linter
-        _ArgumentsProvider.__init__(self, linter)
 
-    def __gt__(self, other: Any) -> bool:
-        """Permits sorting checkers for stable doc and tests.
+    def __gt__(self, other):
+        """Permit to sort a list of Checker by name."""
+        return f"{self.name}{self.msgs}".__gt__(f"{other.name}{other.msgs}")
 
-        The main checker is always the first one, then builtin checkers in alphabetical
-        order, then extension checkers in alphabetical order.
-        """
-        if not isinstance(other, BaseChecker):
-            return False
-        if self.name == MAIN_CHECKER_NAME:
-            return False
-        if other.name == MAIN_CHECKER_NAME:
-            return True
-        self_is_builtin = type(self).__module__.startswith("pylint.checkers")
-        if self_is_builtin ^ type(other).__module__.startswith("pylint.checkers"):
-            return not self_is_builtin
-        return self.name > other.name
-
-    def __eq__(self, other: object) -> bool:
-        """Permit to assert Checkers are equal."""
-        if not isinstance(other, BaseChecker):
-            return False
-        return f"{self.name}{self.msgs}" == f"{other.name}{other.msgs}"
-
-    def __hash__(self) -> int:
-        """Make Checker hashable."""
-        return hash(f"{self.name}{self.msgs}")
-
-    def __repr__(self) -> str:
+    def __repr__(self):
         status = "Checker" if self.enabled else "Disabled checker"
         msgs = "', '".join(self.msgs.keys())
         return f"{status} '{self.name}' (responsible for '{msgs}')"
 
-    def __str__(self) -> str:
-        """This might be incomplete because multiple classes inheriting BaseChecker
-        can have the same name.
-
-        See: MessageHandlerMixIn.get_full_documentation()
-        """
+    def __str__(self):
+        """This might be incomplete because multiple class inheriting BaseChecker
+        can have the same name. Cf MessageHandlerMixIn.get_full_documentation()"""
         return self.get_full_documentation(
-            msgs=self.msgs, options=self._options_and_values(), reports=self.reports
+            msgs=self.msgs, options=self.options_and_values(), reports=self.reports
         )
 
-    def get_full_documentation(
-        self,
-        msgs: dict[str, MessageDefinitionTuple],
-        options: Iterable[tuple[str, OptionDict, Any]],
-        reports: Sequence[tuple[str, str, ReportsCallable]],
-        doc: str | None = None,
-        module: str | None = None,
-        show_options: bool = True,
-    ) -> str:
+    def get_full_documentation(self, msgs, options, reports, doc=None, module=None):
         result = ""
-        checker_title = f"{self.name.replace('_', ' ').title()} checker"
+        checker_title = "%s checker" % (self.name.replace("_", " ").title())
         if module:
             # Provide anchor to link against
-            result += f".. _{module}:\n\n"
-        else:
-            # Provide anchor to link against, so the documentation can point at
-            # a checker instead of at one of the messages it happens to raise.
-            # Only for the checkers shipped by default, since an extension can
-            # extend one of them and reuse its name, as 'mccabe' does with
-            # 'design', and two identical anchors are an error.
-            result += f".. _{self.name}-checker:\n\n"
-        result += f"{get_rst_title(checker_title, '~')}\n"
+            result += ".. _%s:\n\n" % module
+        result += "%s\n" % get_rst_title(checker_title, "~")
         if module:
-            result += f"This checker is provided by ``{module}``.\n"
-        result += f"Verbatim name of the checker is ``{self.name}``.\n\n"
+            result += "This checker is provided by ``%s``.\n" % module
+        result += "Verbatim name of the checker is ``%s``.\n\n" % self.name
         if doc:
             # Provide anchor to link against
             result += get_rst_title(f"{checker_title} Documentation", "^")
-            result += f"{cleandoc(doc)}\n\n"
-        # options might be an empty generator and not be False when cast to boolean
-        options_list = list(options)
-        if options_list:
-            if show_options:
-                result += get_rst_title(f"{checker_title} Options", "^")
-                result += f"{get_rst_section(None, options_list)}\n"
-            else:
-                result += f"See also :ref:`{self.name} checker's options' documentation <{self.name}-options>`\n\n"
+            result += "%s\n\n" % cleandoc(doc)
+        # options might be an empty generator and not be False when casted to boolean
+        options = list(options)
+        if options:
+            result += get_rst_title(f"{checker_title} Options", "^")
+            result += "%s\n" % get_rst_section(None, options)
         if msgs:
             result += get_rst_title(f"{checker_title} Messages", "^")
             for msgid, msg in sorted(
-                msgs.items(), key=lambda kv: (_MSG_ORDER.index(kv[0][0]), kv[0])
+                msgs.items(), key=lambda kv: (_MSG_ORDER.index(kv[0][0]), kv[1])
             ):
-                msg_def = self.create_message_definition_from_tuple(msgid, msg)
-                msg_help = msg_def.format_help(checkerref=False)
-                result += f"{_escape_rst_backslashes(msg_help)}\n"
+                msg = self.create_message_definition_from_tuple(msgid, msg)
+                result += "%s\n" % msg.format_help(checkerref=False)
             result += "\n"
         if reports:
             result += get_rst_title(f"{checker_title} Reports", "^")
             for report in reports:
-                result += f":{report[0]}: {report[1]}\n"
+                result += ":%s: %s\n" % report[:2]
             result += "\n"
         result += "\n"
         return result
 
     def add_message(
-        self,
-        msgid: str,
-        line: int | None = None,
-        node: nodes.NodeNG | None = None,
-        args: Any = None,
-        confidence: Confidence | None = UNDEFINED,
-        col_offset: int | None = None,
-        end_lineno: int | None = None,
-        end_col_offset: int | None = None,
-    ) -> None:
-        confidence = _confidence_or_undefined(confidence, stacklevel=2)
-        self.linter.add_message(
-            msgid, line, node, args, confidence, col_offset, end_lineno, end_col_offset
-        )
+        self, msgid, line=None, node=None, args=None, confidence=None, col_offset=None
+    ):
+        if not confidence:
+            confidence = UNDEFINED
+        self.linter.add_message(msgid, line, node, args, confidence, col_offset)
 
-    def check_consistency(self) -> None:
+    def check_consistency(self):
         """Check the consistency of msgid.
 
         msg ids for a checker should be a string of len 4, where the two first
@@ -172,15 +118,10 @@ class BaseChecker(_ArgumentsProvider):
         checker.
 
         :raises InvalidMessageError: If the checker id in the messages are not
-        always the same.
-        """
+        always the same."""
         checker_id = None
         existing_ids = []
         for message in self.messages:
-            # Id's for shared messages such as the 'deprecated-*' messages
-            # can be inconsistent with their checker id.
-            if message.shared:
-                continue
             if checker_id is not None and checker_id != message.msgid[1:3]:
                 error_msg = "Inconsistent checker part in message id "
                 error_msg += f"'{message.msgid}' (expected 'x{checker_id}xx' "
@@ -189,21 +130,18 @@ class BaseChecker(_ArgumentsProvider):
             checker_id = message.msgid[1:3]
             existing_ids.append(message.msgid)
 
-    def create_message_definition_from_tuple(
-        self, msgid: str, msg_tuple: MessageDefinitionTuple
-    ) -> MessageDefinition:
-        if isinstance(self, (BaseTokenChecker, BaseRawFileChecker)):
+    def create_message_definition_from_tuple(self, msgid, msg_tuple):
+        if implements(self, (IRawChecker, ITokenChecker)):
             default_scope = WarningScope.LINE
         else:
             default_scope = WarningScope.NODE
-        options: ExtraMessageOptions = {}
-        if len(msg_tuple) == 4:
-            msg, symbol, descr, msg_options = msg_tuple
-            options = ExtraMessageOptions(**msg_options)
-        elif len(msg_tuple) == 3:
-            msg, symbol, descr = msg_tuple
+        options = {}
+        if len(msg_tuple) > 3:
+            (msg, symbol, descr, options) = msg_tuple
+        elif len(msg_tuple) > 2:
+            (msg, symbol, descr) = msg_tuple
         else:
-            error_msg = """Messages should have a msgid, a symbol and a description. Something like this :
+            error_msg = """Messages should have a msgid and a symbol. Something like this :
 
 "W1234": (
     "message",
@@ -217,42 +155,32 @@ class BaseChecker(_ArgumentsProvider):
         return MessageDefinition(self, msgid, msg, descr, symbol, **options)
 
     @property
-    def messages(self) -> list[MessageDefinition]:
+    def messages(self) -> list:
         return [
             self.create_message_definition_from_tuple(msgid, msg_tuple)
             for msgid, msg_tuple in sorted(self.msgs.items())
         ]
 
-    def open(self) -> None:
-        """Called before visiting project (i.e. set of modules)."""
+    # dummy methods implementing the IChecker interface
 
-    def close(self) -> None:
-        """Called after visiting project (i.e set of modules)."""
+    def get_message_definition(self, msgid):
+        for message_definition in self.messages:
+            if message_definition.msgid == msgid:
+                return message_definition
+        error_msg = f"MessageDefinition for '{msgid}' does not exists. "
+        error_msg += f"Choose from {[m.msgid for m in self.messages]}."
+        raise InvalidMessageError(error_msg)
 
-    def get_map_data(self) -> Any:
-        return None
+    def open(self):
+        """called before visiting project (i.e set of modules)"""
 
-    # pylint: disable-next=unused-argument
-    def reduce_map_data(self, linter: PyLinter, data: list[Any]) -> None:
-        return None
+    def close(self):
+        """called after visiting project (i.e set of modules)"""
 
 
 class BaseTokenChecker(BaseChecker):
     """Base class for checkers that want to have access to the token stream."""
 
-    @abc.abstractmethod
-    def process_tokens(self, tokens: list[TokenInfo]) -> None:
+    def process_tokens(self, tokens):
         """Should be overridden by subclasses."""
-        raise NotImplementedError()
-
-
-class BaseRawFileChecker(BaseChecker):
-    """Base class for checkers which need to parse the raw file."""
-
-    @abc.abstractmethod
-    def process_module(self, node: nodes.Module) -> None:
-        """Process a module.
-
-        The module's content is accessible via ``astroid.stream``
-        """
         raise NotImplementedError()

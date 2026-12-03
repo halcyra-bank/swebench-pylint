@@ -1,4 +1,4 @@
-# pylint: disable=missing-docstring,import-error, consider-using-f-string
+# pylint: disable=missing-docstring,import-error
 
 
 def issue_957_good():

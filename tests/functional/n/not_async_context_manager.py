@@ -1,5 +1,5 @@
 """Test that an async context manager receives a proper object."""
-# pylint: disable=missing-docstring, import-error, too-few-public-methods
+# pylint: disable=missing-docstring, import-error, too-few-public-methods, useless-object-inheritance
 import contextlib
 
 from ala import Portocala
@@ -10,17 +10,17 @@ def ctx_manager():
     yield
 
 
-class ContextManager:
+class ContextManager(object):
     def __enter__(self):
         pass
     def __exit__(self, *args):
         pass
 
-class PartialAsyncContextManager:
+class PartialAsyncContextManager(object):
     def __aenter__(self):
         pass
 
-class SecondPartialAsyncContextManager:
+class SecondPartialAsyncContextManager(object):
     def __aexit__(self, *args):
         pass
 
@@ -29,16 +29,16 @@ class UnknownBases(Portocala):
         pass
 
 
-class AsyncManagerMixin:
+class AsyncManagerMixin(object):
     pass
 
-class GoodAsyncManager:
+class GoodAsyncManager(object):
     def __aenter__(self):
         pass
     def __aexit__(self, *args):
         pass
 
-class InheritExit:
+class InheritExit(object):
     def __aexit__(self, *args):
         pass
 
@@ -57,8 +57,6 @@ async def bad_coro():
     async with PartialAsyncContextManager(): # [not-async-context-manager]
         pass
     async with SecondPartialAsyncContextManager(): # [not-async-context-manager]
-        pass
-    async with slice(None): # [not-async-context-manager]
         pass
 
 

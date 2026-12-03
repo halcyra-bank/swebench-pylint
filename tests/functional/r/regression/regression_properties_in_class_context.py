@@ -25,7 +25,7 @@ for value in Child.values:  # false-positive: not-an-iterable
 
 
 class Meta2(type):
-    def a_method(cls):
+    def a_method(cls):  # pylint: disable=no-self-use
         return [123]
 
 

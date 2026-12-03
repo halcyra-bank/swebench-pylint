@@ -1,33 +1,33 @@
 """Test for Python 3 string formatting error"""
 
-# pylint: disable=too-few-public-methods, import-error, unused-argument, line-too-long,
-# pylint: disable=consider-using-f-string
+# pylint: disable=too-few-public-methods, import-error, unused-argument, line-too-long, no-absolute-import,
+# pylint: disable=useless-object-inheritance
 import os
 import sys
 import logging
 from missing import Missing
 
 
-class Custom:
+class Custom(object):
     """ Has a __getattr__ """
     def __getattr__(self, _):
         return self
 
 
-class Test:
+class Test(object):
     """ test format attribute access """
     custom = Custom()
     ids = [1, 2, 3, [4, 5, 6]]
 
 
-class Getitem:
+class Getitem(object):
     """ test custom getitem for lookup access """
     def __getitem__(self, index):
         return 42
 
 
-class ReturnYes:
-    """ can't be properly inferred """
+class ReturnYes(object):
+    """ can't be properly infered """
     missing = Missing()
 
 
@@ -65,7 +65,7 @@ def print_good():
 
 def pprint_bad():
     """Test string format """
-    "{{}}".format(1) # [format-string-without-interpolation]
+    "{{}}".format(1) # [too-many-format-args]
     "{} {".format() # [bad-format-string]
     "{} }".format() # [bad-format-string]
     "{0} {}".format(1, 2) # [format-combined-specification]
@@ -98,10 +98,6 @@ def pprint_bad():
     "{[0]} {}".format([4], 5, 6) # [too-many-format-args]
     logging.debug("%s %s", 42) # [logging-too-few-args]
     logging.debug("%s", 42, 43) # [logging-too-many-args]
-    "String".format(1)  # [format-string-without-interpolation]
-    "String".format(())  # [format-string-without-interpolation]
-    "String".format([])  # [format-string-without-interpolation]
-    "String".format(None)  # [format-string-without-interpolation]
 
 
 def good_issue288(*args, **kwargs):
@@ -160,7 +156,7 @@ def issue338():
 
     class Crash(namedtuple("C", "foo bar")):
         """ Looking for attributes in __str__ will crash,
-        because EmptyNodes can't be inferred.
+        because EmptyNodes can't be infered.
         """
         def __str__(self):
             return "{0.foo}: {0.bar}".format(self)
@@ -181,7 +177,7 @@ def issue373():
     """
     Ignore any object coming from an argument.
     """
-    class SomeClass:
+    class SomeClass(object):
         """ empty docstring. """
         def __init__(self, opts=None):
             self.opts = opts

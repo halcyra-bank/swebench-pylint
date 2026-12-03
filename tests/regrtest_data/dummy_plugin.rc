@@ -1,4 +1,4 @@
-[MAIN]
+[MASTER]
 load-plugins=dummy_plugin
 
 [DUMMY_PLUGIN]

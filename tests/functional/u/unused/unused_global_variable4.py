@@ -1,3 +1,3 @@
 # pylint: disable=missing-docstring
-var = 'pylint'  # [unused-variable]
-var = 'pylint2'  # [unused-variable]
+VAR = 'pylint'  # [unused-variable]
+VAR = 'pylint2'  # [unused-variable]
