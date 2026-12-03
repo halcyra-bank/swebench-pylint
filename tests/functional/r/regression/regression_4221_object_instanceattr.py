@@ -2,7 +2,7 @@
 # https://github.com/pylint-dev/pylint/issues/4221
 
 import random
-O = object()
+o = object()
 if random.choice([True, False]):
-    O.count = None
+    o.count = None
 "abc".count("a")

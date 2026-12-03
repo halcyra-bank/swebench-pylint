@@ -10,17 +10,17 @@ class MyEnum(Enum):
 
 
 
-CORRECT_DICT = {
+correct_dict = {
     'tea': 'for two',
     'two': 'for tea',
 }
 
-WRONG_WITH_ENUM = {  # [duplicate-key]
+wrong_with_enum = {  # [duplicate-key]
     MyEnum.KEY: "value 1",
     MyEnum.KEY: "value 2",
 }
 
-WRONG_DICT = {  # [duplicate-key]
+wrong_dict = {  # [duplicate-key]
     'tea': 'for two',
     'two': 'for tea',
     'tea': 'time',

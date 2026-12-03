@@ -65,13 +65,16 @@ def builder_inited(app: Sphinx | None) -> None:
     )
     with open(extensions_doc, "w", encoding="utf-8") as stream:
         stream.write(get_rst_title("Optional checkers", "="))
-        stream.write("""
+        stream.write(
+            """
 .. This file is auto-generated. Make any changes to the associated
 .. docs extension in 'doc/exts/pylint_extensions.py'.
 
-""")
+"""
+        )
         stream.write("Pylint provides the following optional plugins:\n\n")
-        stream.writelines(f"- :ref:`{module}`\n" for module in modules)
+        for module in modules:
+            stream.write(f"- :ref:`{module}`\n")
         stream.write("\n")
         stream.write(
             "You can activate any or all of these extensions "
@@ -142,9 +145,9 @@ def get_plugins_info(
     return by_checker
 
 
-def setup(app: Sphinx) -> dict[str, str | bool]:
+def setup(app: Sphinx) -> dict[str, str]:
     app.connect("builder-inited", builder_inited)
-    return {"version": sphinx.__display_version__, "parallel_read_safe": True}
+    return {"version": sphinx.__display_version__}
 
 
 if __name__ == "__main__":

@@ -13,26 +13,25 @@ import argparse
 import os
 import pathlib
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from glob import glob
-from re import Pattern
-from typing import Any, Literal
+from typing import Any, Literal, Pattern, Sequence, Tuple, Union
 
 from pylint import interfaces
 from pylint import utils as pylint_utils
 from pylint.config.callback_actions import _CallbackAction
 from pylint.config.deprecation_actions import _NewNamesAction, _OldNamesAction
 
-_ArgumentTypes = (
-    str
-    | int
-    | float
-    | bool
-    | Pattern[str]
-    | Sequence[str]
-    | Sequence[Pattern[str]]
-    | tuple[int, ...]
-)
+_ArgumentTypes = Union[
+    str,
+    int,
+    float,
+    bool,
+    Pattern[str],
+    Sequence[str],
+    Sequence[Pattern[str]],
+    Tuple[int, ...],
+]
 """List of possible argument types."""
 
 
@@ -104,7 +103,7 @@ def _py_version_transformer(value: str) -> tuple[int, ...]:
 
 
 def _regex_transformer(value: str) -> Pattern[str]:
-    """Prevents 're.error' from propagating and crash pylint."""
+    """Return `re.compile(value)`."""
     try:
         return re.compile(value)
     except re.error as e:
@@ -115,7 +114,7 @@ def _regex_transformer(value: str) -> Pattern[str]:
 def _regexp_csv_transfomer(value: str) -> Sequence[Pattern[str]]:
     """Transforms a comma separated list of regular expressions."""
     patterns: list[Pattern[str]] = []
-    for pattern in pylint_utils._check_regexp_csv(value):
+    for pattern in _csv_transformer(value):
         patterns.append(_regex_transformer(pattern))
     return patterns
 
@@ -125,7 +124,7 @@ def _regexp_paths_csv_transfomer(value: str) -> Sequence[Pattern[str]]:
     patterns: list[Pattern[str]] = []
     for pattern in _csv_transformer(value):
         patterns.append(
-            _regex_transformer(
+            re.compile(
                 str(pathlib.PureWindowsPath(pattern)).replace("\\", "\\\\")
                 + "|"
                 + pathlib.PureWindowsPath(pattern).as_posix()
@@ -229,6 +228,7 @@ class _StoreArgument(_BaseStoreArgument):
     https://docs.python.org/3/library/argparse.html#argparse.ArgumentParser.add_argument
     """
 
+    # pylint: disable-next=too-many-arguments
     def __init__(
         self,
         *,
@@ -306,6 +306,7 @@ class _DeprecationArgument(_Argument):
     https://docs.python.org/3/library/argparse.html#argparse.ArgumentParser.add_argument
     """
 
+    # pylint: disable-next=too-many-arguments
     def __init__(
         self,
         *,
@@ -395,6 +396,7 @@ class _StoreOldNamesArgument(_DeprecationArgument):
     https://docs.python.org/3/library/argparse.html#argparse.ArgumentParser.add_argument
     """
 
+    # pylint: disable-next=too-many-arguments
     def __init__(
         self,
         *,
@@ -432,6 +434,7 @@ class _StoreNewNamesArgument(_DeprecationArgument):
     https://docs.python.org/3/library/argparse.html#argparse.ArgumentParser.add_argument
     """
 
+    # pylint: disable-next=too-many-arguments
     def __init__(
         self,
         *,
@@ -479,7 +482,7 @@ class _CallableArgument(_Argument):
         kwargs: dict[str, Any],
         hide_help: bool,
         section: str | None,
-        metavar: str | None,
+        metavar: str,
     ) -> None:
         super().__init__(
             flags=flags, arg_help=arg_help, hide_help=hide_help, section=section

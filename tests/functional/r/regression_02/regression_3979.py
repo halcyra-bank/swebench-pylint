@@ -10,4 +10,4 @@ if TYPE_CHECKING:
 else:
     BasePathLike = os.PathLike
 
-FOO: Union[str, BasePathLike] = "bar"
+Foo: Union[str, BasePathLike] = "bar"

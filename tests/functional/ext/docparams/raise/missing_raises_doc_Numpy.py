@@ -87,12 +87,12 @@ def test_find_numpy_attr_raises_exact_exc(self):
 
     Raises
     ------
-    calendar.IllegalMonthError
+    re.error
         Sometimes
     """
-    import calendar
+    import re
 
-    raise calendar.IllegalMonthError(-1)
+    raise re.error("hi")
 
 
 def test_find_numpy_attr_raises_substr_exc(self):
@@ -100,12 +100,12 @@ def test_find_numpy_attr_raises_substr_exc(self):
 
     Raises
     ------
-    calendar.IllegalMonthError
+    re.error
         Sometimes
     """
-    from calendar import IllegalMonthError
+    from re import error
 
-    raise IllegalMonthError(-1)
+    raise error("hi")
 
 
 def test_find_valid_missing_numpy_attr_raises(self):  # [missing-raises-doc]
@@ -113,12 +113,12 @@ def test_find_valid_missing_numpy_attr_raises(self):  # [missing-raises-doc]
 
     Raises
     ------
-    calendar.anothererror
+    re.anothererror
         Sometimes
     """
-    from calendar import IllegalMonthError
+    from re import error
 
-    raise IllegalMonthError(-1)
+    raise error("hi")
 
 
 def test_find_invalid_missing_numpy_attr_raises(self):

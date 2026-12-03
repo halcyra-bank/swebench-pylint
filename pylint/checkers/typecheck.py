@@ -12,20 +12,16 @@ import operator
 import re
 import shlex
 import sys
-from collections.abc import Callable, Iterable
-from functools import cached_property, lru_cache, singledispatch
+import types
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from functools import cached_property, singledispatch
 from re import Pattern
-from typing import TYPE_CHECKING, Any, Literal, TypeAlias
+from typing import TYPE_CHECKING, Any, Literal, TypeVar, Union
 
 import astroid
-import astroid.context
 import astroid.exceptions
 import astroid.helpers
-import astroid.interpreter
-import astroid.modutils
-from astroid import arguments, bases, nodes, objects, util
-from astroid.exceptions import InferenceError
-from astroid.nodes import _base_nodes
+from astroid import arguments, bases, nodes, util
 from astroid.typing import InferenceResult, SuccessfulInferenceResult
 
 from pylint.checkers import BaseChecker, utils
@@ -53,19 +49,22 @@ from pylint.checkers.utils import (
     supports_membership_test,
     supports_setitem,
 )
+from pylint.constants import PY310_PLUS
 from pylint.interfaces import HIGH, INFERENCE
 from pylint.typing import MessageDefinitionTuple
 
 if TYPE_CHECKING:
     from pylint.lint import PyLinter
 
-CallableObjects: TypeAlias = (
-    bases.BoundMethod
-    | bases.UnboundMethod
-    | nodes.FunctionDef
-    | nodes.Lambda
-    | nodes.ClassDef
-)
+CallableObjects = Union[
+    bases.BoundMethod,
+    bases.UnboundMethod,
+    nodes.FunctionDef,
+    nodes.Lambda,
+    nodes.ClassDef,
+]
+
+_T = TypeVar("_T")
 
 STR_FORMAT = {"builtins.str.format"}
 ASYNCIO_COROUTINE = "asyncio.coroutines.coroutine"
@@ -97,13 +96,6 @@ BUILTINS_IMPLICIT_RETURN_NONE = {
         "update",
     },
 }
-KNOWN_SIDE_EFFECTS_ONLY_FUNCTIONS = {
-    "reverse": "reversed",
-    "sort": "sorted",
-}
-"""Functions that only have side effects and return None, mapped to the
-equivalent function returning a new value that is often expected instead.
-"""
 
 
 class VERSION_COMPATIBLE_OVERLOAD:
@@ -111,6 +103,24 @@ class VERSION_COMPATIBLE_OVERLOAD:
 
 
 VERSION_COMPATIBLE_OVERLOAD_SENTINEL = VERSION_COMPATIBLE_OVERLOAD()
+
+
+def _unflatten(iterable: Iterable[_T]) -> Iterator[_T]:
+    for index, elem in enumerate(iterable):
+        if isinstance(elem, Sequence) and not isinstance(elem, str):
+            yield from _unflatten(elem)
+        elif elem and not index:
+            # We're interested only in the first element.
+            yield elem  # type: ignore[misc]
+
+
+def _flatten_container(iterable: Iterable[_T]) -> Iterator[_T]:
+    # Flatten nested containers into a single iterable
+    for item in iterable:
+        if isinstance(item, (list, tuple, types.GeneratorType)):
+            yield from _flatten_container(item)
+        else:
+            yield item
 
 
 def _is_owner_ignored(
@@ -160,12 +170,8 @@ def _(node: nodes.ClassDef | bases.Instance) -> Iterable[str]:
     return itertools.chain(values, other_values)
 
 
-def _string_distance(seq1: str, seq2: str, seq1_length: int, seq2_length: int) -> int:
-    if not seq1_length:
-        return seq2_length
-
-    if not seq2_length:
-        return seq1_length
+def _string_distance(seq1: str, seq2: str) -> int:
+    seq2_length = len(seq2)
 
     row = [*list(range(1, seq2_length + 1)), 0]
     for seq1_index, seq1_char in enumerate(seq1):
@@ -182,7 +188,6 @@ def _string_distance(seq1: str, seq2: str, seq1_length: int, seq2_length: int) -
     return row[seq2_length - 1]
 
 
-@lru_cache(maxsize=256)
 def _similar_names(
     owner: SuccessfulInferenceResult,
     attrname: str | None,
@@ -197,20 +202,11 @@ def _similar_names(
     possible_names: list[tuple[str, int]] = []
     names = _node_names(owner)
 
-    attr_str = attrname or ""
-    attr_len = len(attr_str)
-
     for name in names:
         if name == attrname:
             continue
 
-        name_len = len(name)
-
-        min_distance = abs(attr_len - name_len)
-        if min_distance > distance_threshold:
-            continue
-
-        distance = _string_distance(attr_str, name, attr_len, name_len)
+        distance = _string_distance(attrname or "", name)
         if distance <= distance_threshold:
             possible_names.append((name, distance))
 
@@ -223,6 +219,26 @@ def _similar_names(
         )
     ]
     return sorted(picked)
+
+
+def _missing_member_hint(
+    owner: SuccessfulInferenceResult,
+    attrname: str | None,
+    distance_threshold: int,
+    max_choices: int,
+) -> str:
+    names = _similar_names(owner, attrname, distance_threshold, max_choices)
+    if not names:
+        # No similar name.
+        return ""
+
+    names = [repr(name) for name in names]
+    if len(names) == 1:
+        names_hint = ", ".join(names)
+    else:
+        names_hint = f"one of {', '.join(names[:-1])} or {names[-1]}"
+
+    return f"; maybe {names_hint}?"
 
 
 MSGS: dict[str, MessageDefinitionTuple] = {
@@ -248,7 +264,7 @@ MSGS: dict[str, MessageDefinitionTuple] = {
         "callable object.",
     ),
     "E1111": (
-        "Assigning result of a function call, but %r returns None%s",
+        "Assigning result of a function call, where the function has no return",
         "assignment-from-no-return",
         "Used when an assignment is done on a function call but the "
         "inferred function doesn't return anything.",
@@ -309,12 +325,6 @@ MSGS: dict[str, MessageDefinitionTuple] = {
         "not-context-manager",
         "Used when an instance in a with statement doesn't implement "
         "the context manager protocol(__enter__/__exit__).",
-    ),
-    "E1145": (
-        "Context manager '%s' is async and should be used with 'async with'.",
-        "async-context-manager-with-regular-with",
-        "Used when an async context manager is used with a regular 'with' statement "
-        "instead of 'async with'.",
     ),
     "E1130": (
         "%s",
@@ -434,28 +444,6 @@ SEQUENCE_TYPES = {
 }
 
 
-def _is_enum_owner(owner: astroid.Instance | nodes.ClassDef) -> bool:
-    """Return whether ``owner`` is an enum class or one of its members.
-
-    Enums expose a dynamic ``__getattr__`` through their metaclass, but it is
-    not invoked for attribute access on members, so -- unlike other owners with
-    a dynamic ``__getattr__`` -- they must still be checked for ``no-member``
-    (see https://github.com/pylint-dev/pylint/issues/2565).
-
-    Callers are expected to have already narrowed ``owner`` to
-    ``Instance | ClassDef``.
-    """
-    try:
-        metaclass = owner.metaclass()
-    except astroid.MroError:
-        return False
-    # ``EnumMeta`` was renamed to ``EnumType`` in Python 3.10.
-    return metaclass is not None and metaclass.qname() in {
-        "enum.EnumMeta",
-        "enum.EnumType",
-    }
-
-
 def _emit_no_member(
     node: nodes.Attribute | nodes.AssignAttr | nodes.DelAttr,
     owner: InferenceResult,
@@ -476,7 +464,7 @@ def _emit_no_member(
           AttributeError, Exception or bare except.
         * The node is guarded behind and `IF` or `IFExp` node
     """
-    # pylint: disable = too-many-return-statements
+    # pylint: disable = too-many-return-statements, too-many-branches
     if node_ignores_exception(node, AttributeError):
         return False
     if ignored_none and isinstance(owner, nodes.Const) and owner.value is None:
@@ -490,12 +478,19 @@ def _emit_no_member(
     ):
         return False
     if isinstance(owner, (astroid.Instance, nodes.ClassDef)):
-        # Issue #2565: Don't ignore enums, as they have a `__getattr__` but it's not
-        # invoked at this point.
-        if _is_enum_owner(owner):
-            return not _enum_has_attribute(owner, node)
-        # Note: non-enum owners with a dynamic ``__getattr__`` are handled
-        # earlier, in ``visit_attribute``, where the whole check is skipped.
+        if owner.has_dynamic_getattr():
+            # Issue #2565: Don't ignore enums, as they have a `__getattr__` but it's not
+            # invoked at this point.
+            try:
+                metaclass = owner.metaclass()
+            except astroid.MroError:
+                return False
+            if metaclass:
+                # Renamed in Python 3.10 to `EnumType`
+                if metaclass.qname() in {"enum.EnumMeta", "enum.EnumType"}:
+                    return not _enum_has_attribute(owner, node)
+                return False
+            return False
         if not has_known_bases(owner):
             return False
 
@@ -503,7 +498,7 @@ def _emit_no_member(
         # at some point during the runtime of the program.
         if utils.is_attribute_typed_annotation(owner, node.attrname):
             return False
-    if isinstance(owner, objects.Super):
+    if isinstance(owner, astroid.objects.Super):
         # Verify if we are dealing with an invalid Super object.
         # If it is invalid, then there's no point in checking that
         # it has the required attribute. Also, don't fail if the
@@ -534,20 +529,21 @@ def _emit_no_member(
     #   * Check if condition can be inferred as `Const`,
     #       would evaluate as `False`,
     #       and whether the node is part of the `body`.
-    #   * Continue checking until frame of node is reached: a comprehension
-    #       runs in the branch that contains it.
-    frame: nodes.NodeNG = node.frame()
+    #   * Continue checking until scope of node is reached.
+    scope: nodes.NodeNG = node.scope()
     node_origin: nodes.NodeNG = node
     parent: nodes.NodeNG = node.parent
-    while parent != frame:
+    while parent != scope:
         if isinstance(parent, (nodes.If, nodes.IfExp)):
-            inferred = safe_infer(parent.test, compare_constants=True)
+            inferred = safe_infer(parent.test)
             if (  # pylint: disable=too-many-boolean-expressions
                 isinstance(inferred, nodes.Const)
                 and inferred.bool_value() is False
                 and (
-                    (isinstance(parent, nodes.If) and node_origin in parent.body)
-                    or (isinstance(parent, nodes.IfExp) and node_origin == parent.body)
+                    isinstance(parent, nodes.If)
+                    and node_origin in parent.body
+                    or isinstance(parent, nodes.IfExp)
+                    and node_origin == parent.body
                 )
             ):
                 return False
@@ -562,20 +558,20 @@ def _get_all_attribute_assignments(
     attributes: set[str] = set()
     for child in node.nodes_of_class((nodes.Assign, nodes.AnnAssign)):
         targets = []
-        match child:
-            case nodes.Assign():
-                targets = child.targets
-            case nodes.AnnAssign():
-                targets = [child.target]
+        if isinstance(child, nodes.Assign):
+            targets = child.targets
+        elif isinstance(child, nodes.AnnAssign):
+            targets = [child.target]
         for assign_target in targets:
-            match assign_target:
-                case nodes.Tuple():
-                    targets.extend(assign_target.elts)
-                    continue
-                case nodes.AssignAttr(expr=nodes.Name(name=n)) if (
-                    n is None or n == name
-                ):
-                    attributes.add(assign_target.attrname)
+            if isinstance(assign_target, nodes.Tuple):
+                targets.extend(assign_target.elts)
+                continue
+            if (
+                isinstance(assign_target, nodes.AssignAttr)
+                and isinstance(assign_target.expr, nodes.Name)
+                and (name is None or assign_target.expr.name == name)
+            ):
+                attributes.add(assign_target.attrname)
     return attributes
 
 
@@ -595,8 +591,8 @@ def _enum_has_attribute(
             while enum_def is not None and not isinstance(enum_def, nodes.ClassDef):
                 enum_def = enum_def.parent
 
-        if enum_def is None:
-            return False
+        # If this blows, something is clearly wrong
+        assert enum_def is not None, "enum_def unexpectedly None"
     else:
         enum_def = owner
 
@@ -620,12 +616,7 @@ def _enum_has_attribute(
             )
 
     # Find attributes defined in __init__
-    if (
-        dunder_init
-        and dunder_init.body
-        and dunder_init.args
-        and dunder_init.args.arguments
-    ):
+    if dunder_init and dunder_init.body and dunder_init.args:
         # Grab the name referring to `self` from the function def
         enum_attributes |= _get_all_attribute_assignments(
             dunder_init, dunder_init.args.arguments[0].name
@@ -634,77 +625,56 @@ def _enum_has_attribute(
     return node.attrname in enum_attributes
 
 
-def _get_local_callable(
-    node: nodes.NodeNG, attr: str
-) -> tuple[CallableObjects | None, bool, bool]:
-    try:
-        c = node.local_attr(attr)[-1]
-    except astroid.NotFoundError:
-        c = None
-    is_from_object = bool(c and c.parent.scope().name == "object")
-    is_from_builtins = bool(c and c.root().name in sys.builtin_module_names)
-    return c, is_from_object, is_from_builtins
-
-
-def _check_is_function_def(obj: Any) -> None:
-    if not isinstance(obj, nodes.FunctionDef):
-        raise ValueError
-
-
 def _determine_callable(
     callable_obj: nodes.NodeNG,
 ) -> tuple[CallableObjects, int, str]:
     # TODO: The typing of the second return variable is actually Literal[0,1]
-    # We need typing on nodes.NodeNG.implicit_parameters for this
+    # We need typing on astroid.NodeNG.implicit_parameters for this
     # TODO: The typing of the third return variable can be narrowed to a Literal
-    # We need typing on nodes.NodeNG.type for this
+    # We need typing on astroid.NodeNG.type for this
 
     # Ordering is important, since BoundMethod is a subclass of UnboundMethod,
     # and Function inherits Lambda.
     parameters = 0
     if hasattr(callable_obj, "implicit_parameters"):
         parameters = callable_obj.implicit_parameters()
-    match callable_obj:
-        case bases.BoundMethod():
-            # Bound methods have an extra implicit 'self' argument.
-            return callable_obj, parameters, callable_obj.type
-        case bases.UnboundMethod():
-            return callable_obj, parameters, "unbound method"
-        case nodes.FunctionDef():
-            return callable_obj, parameters, callable_obj.type
-        case nodes.Lambda():
-            return callable_obj, parameters, "lambda"
-        case nodes.ClassDef():
-            # Class instantiation, Check first for a metaclass __call__ definition.
-            # Then lookup __new__. If we only find object.__new__,
-            # we can safely check __init__ instead.
-            # If __new__ belongs to builtins, then we look
-            # again for __init__ in the locals, since we won't have
-            # argument information for the builtin __new__ function.
-
-            # Try to use the metaclass' __call__ if any.
-            meta = callable_obj.metaclass()
-            if isinstance(meta, nodes.ClassDef):
-                meta_call, _, from_builtins = _get_local_callable(meta, "__call__")
-                if meta_call and not from_builtins:
-                    _check_is_function_def(meta_call)
-                    return meta_call, parameters, "class"
-
+    if isinstance(callable_obj, bases.BoundMethod):
+        # Bound methods have an extra implicit 'self' argument.
+        return callable_obj, parameters, callable_obj.type
+    if isinstance(callable_obj, bases.UnboundMethod):
+        return callable_obj, parameters, "unbound method"
+    if isinstance(callable_obj, nodes.FunctionDef):
+        return callable_obj, parameters, callable_obj.type
+    if isinstance(callable_obj, nodes.Lambda):
+        return callable_obj, parameters, "lambda"
+    if isinstance(callable_obj, nodes.ClassDef):
+        # Class instantiation, lookup __new__ instead.
+        # If we only find object.__new__, we can safely check __init__
+        # instead. If __new__ belongs to builtins, then we look
+        # again for __init__ in the locals, since we won't have
+        # argument information for the builtin __new__ function.
+        try:
             # Use the last definition of __new__.
-            new, from_object, from_builtins = _get_local_callable(
-                callable_obj, "__new__"
-            )
-            if not new or from_object or from_builtins:
-                try:
-                    # Use the last definition of __init__.
-                    callable_obj = callable_obj.local_attr("__init__")[-1]
-                except astroid.NotFoundError as e:
-                    raise ValueError from e
-            else:
-                callable_obj = new
+            new = callable_obj.local_attr("__new__")[-1]
+        except astroid.NotFoundError:
+            new = None
 
-            _check_is_function_def(callable_obj)
-            return callable_obj, parameters, "constructor"
+        from_object = new and new.parent.scope().name == "object"
+        from_builtins = new and new.root().name in sys.builtin_module_names
+
+        if not new or from_object or from_builtins:
+            try:
+                # Use the last definition of __init__.
+                callable_obj = callable_obj.local_attr("__init__")[-1]
+            except astroid.NotFoundError as e:
+                raise ValueError from e
+        else:
+            callable_obj = new
+
+        if not isinstance(callable_obj, nodes.FunctionDef):
+            raise ValueError
+        # both have an extra implicit 'cls'/'self' argument.
+        return callable_obj, parameters, "constructor"
 
     raise ValueError
 
@@ -712,7 +682,7 @@ def _determine_callable(
 def _has_parent_of_type(
     node: nodes.Call,
     node_type: nodes.Keyword | nodes.Starred,
-    statement: _base_nodes.Statement,
+    statement: nodes.Statement,
 ) -> bool:
     """Check if the given node has a parent of the given type."""
     parent = node.parent
@@ -721,27 +691,15 @@ def _has_parent_of_type(
     return isinstance(parent, node_type)
 
 
-def _returns_first_argument(func: nodes.FunctionDef) -> bool:
-    """Return whether every return of ``func`` is its own first parameter."""
-    params = (func.args.posonlyargs or []) + (func.args.args or [])
-    if not params:
-        return False
-    first_param = params[0]
-    returns = list(func.nodes_of_class(nodes.Return, skip_klass=nodes.FunctionDef))
-    return bool(returns) and all(
-        isinstance(ret.value, nodes.Name)
-        and ret.value.lookup(ret.value.name)[1] == [first_param]
-        for ret in returns
-    )
-
-
 def _no_context_variadic_keywords(node: nodes.Call, scope: nodes.Lambda) -> bool:
     statement = node.statement()
     variadics = []
 
     if (
-        isinstance(scope, nodes.Lambda) and not isinstance(scope, nodes.FunctionDef)
-    ) or isinstance(statement, nodes.With):
+        isinstance(scope, nodes.Lambda)
+        and not isinstance(scope, nodes.FunctionDef)
+        or isinstance(statement, nodes.With)
+    ):
         variadics = list(node.keywords or []) + node.kwargs
     elif isinstance(statement, (nodes.Return, nodes.Expr, nodes.Assign)) and isinstance(
         statement.value, nodes.Call
@@ -823,19 +781,19 @@ def _infer_from_metaclass_constructor(
 ) -> InferenceResult | None:
     """Try to infer what the given *func* constructor is building.
 
-    :param nodes.FunctionDef func:
+    :param astroid.FunctionDef func:
         A metaclass constructor. Metaclass definitions can be
         functions, which should accept three arguments, the name of
         the class, the bases of the class and the attributes.
         The function could return anything, but usually it should
         be a proper metaclass.
-    :param nodes.ClassDef cls:
+    :param astroid.ClassDef cls:
         The class for which the *func* parameter should generate
         a metaclass.
     :returns:
         The class generated by the function or None,
         if we couldn't infer it.
-    :rtype: nodes.ClassDef
+    :rtype: astroid.ClassDef
     """
     context = astroid.context.InferenceContext()
 
@@ -869,26 +827,26 @@ def _is_c_extension(module_node: InferenceResult) -> bool:
 
 def _is_invalid_isinstance_type(arg: nodes.NodeNG) -> bool:
     # Return True if we are sure that arg is not a type
-    if isinstance(arg, nodes.BinOp) and arg.op == "|":
+    if PY310_PLUS and isinstance(arg, nodes.BinOp) and arg.op == "|":
         return any(
             _is_invalid_isinstance_type(elt) and not is_none(elt)
             for elt in (arg.left, arg.right)
         )
-    match inferred := utils.safe_infer(arg):
-        case _ if not inferred:
-            # Cannot infer it so skip it.
-            return False
-        case nodes.Tuple():
-            return any(_is_invalid_isinstance_type(elt) for elt in inferred.elts)
-        case nodes.ClassDef():
-            return False
-        case astroid.Instance() if inferred.qname() == BUILTIN_TUPLE:
-            return False
-        case bases.UnionType():
-            return any(
-                _is_invalid_isinstance_type(elt) and not is_none(elt)
-                for elt in (inferred.left, inferred.right)
-            )
+    inferred = utils.safe_infer(arg)
+    if not inferred:
+        # Cannot infer it so skip it.
+        return False
+    if isinstance(inferred, nodes.Tuple):
+        return any(_is_invalid_isinstance_type(elt) for elt in inferred.elts)
+    if isinstance(inferred, nodes.ClassDef):
+        return False
+    if isinstance(inferred, astroid.Instance) and inferred.qname() == BUILTIN_TUPLE:
+        return False
+    if PY310_PLUS and isinstance(inferred, bases.UnionType):
+        return any(
+            _is_invalid_isinstance_type(elt) and not is_none(elt)
+            for elt in (inferred.left, inferred.right)
+        )
     return True
 
 
@@ -1010,7 +968,7 @@ accessed. Python regular expressions are accepted.",
                 "default": 1,
                 "type": "int",
                 "metavar": "<member hint edit distance>",
-                "help": "The maximum edit distance a name should have in order "
+                "help": "The minimum edit distance a name should have in order "
                 "to be considered a similar match for a missing member name.",
             },
         ),
@@ -1044,40 +1002,16 @@ accessed. Python regular expressions are accepted.",
                 "a decorated function.",
             },
         ),
-        (
-            "known-side-effects-only-functions",
-            {
-                "default": tuple(
-                    f"{function}:{suggestion}"
-                    for function, suggestion in KNOWN_SIDE_EFFECTS_ONLY_FUNCTIONS.items()
-                ),
-                "type": "csv",
-                "metavar": "<function:suggestion>",
-                "help": "Couples of functions with side effects that are often believed "
-                "to return something and the equivalent function that does return "
-                "something, separated by a comma. Used to hint at the right function "
-                "to use in the 'assignment-from-no-return' message.",
-            },
-        ),
     )
 
     def open(self) -> None:
         py_version = self.linter.config.py_version
         self._py310_plus = py_version >= (3, 10)
-        self._py314_plus = py_version >= (3, 14)
-        self._postponed_evaluation_enabled = False
         self._mixin_class_rgx = self.linter.config.mixin_class_rgx
-        # Build a mapping {'function': 'suggestion'}
-        self._known_side_effects_only_functions = dict(
-            function.split(":", maxsplit=1)
-            for function in self.linter.config.known_side_effects_only_functions
-            if ":" in function
-        )
 
-    def visit_module(self, node: nodes.Module) -> None:
-        self._postponed_evaluation_enabled = (
-            self._py314_plus or is_postponed_evaluation_enabled(node)
-        )
+    @cached_property
+    def _suggestion_mode(self) -> bool:
+        return self.linter.config.suggestion_mode  # type: ignore[no-any-return]
 
     @cached_property
     def _compiled_generated_members(self) -> tuple[Pattern[str], ...]:
@@ -1148,7 +1082,7 @@ accessed. Python regular expressions are accepted.",
     def visit_delattr(self, node: nodes.DelAttr) -> None:
         self.visit_attribute(node)
 
-    # pylint: disable = too-many-branches, too-many-statements
+    # pylint: disable = too-many-branches
     @only_required_for_messages("no-member", "c-extension-no-member")
     def visit_attribute(
         self, node: nodes.Attribute | nodes.AssignAttr | nodes.DelAttr
@@ -1160,17 +1094,14 @@ accessed. Python regular expressions are accepted.",
 
         function/method, super call and metaclasses are ignored
         """
-        # Rendering the node with as_string() is costly, so skip it when no
-        # generated-members are configured (the default), and only do it when
-        # the attribute name alone matched nothing.
-        generated_members = self._compiled_generated_members
-        if generated_members and (
-            any(pattern.match(node.attrname) for pattern in generated_members)
-            or any(pattern.match(node.as_string()) for pattern in generated_members)
+        if any(
+            pattern.match(name)
+            for name in (node.attrname, node.as_string())
+            for pattern in self._compiled_generated_members
         ):
             return
 
-        if self._postponed_evaluation_enabled and is_node_in_type_annotation_context(
+        if is_postponed_evaluation_enabled(node) and is_node_in_type_annotation_context(
             node
         ):
             return
@@ -1206,21 +1137,6 @@ accessed. Python regular expressions are accepted.",
             ):
                 continue
 
-            # If any of the inferred owners defines a dynamic ``__getattr__``
-            # the attribute may exist at runtime. Since the access is
-            # considered correct as soon as a single inferred owner could have
-            # the attribute, bail out of the whole check instead of skipping
-            # only this owner (which would still emit a false positive for the
-            # other inferred owners). Enums are excluded: their ``__getattr__``
-            # lives on the metaclass and isn't invoked for member access, so
-            # they must still be checked (see issue #2565).
-            if (
-                isinstance(owner, (astroid.Instance, nodes.ClassDef))
-                and owner.has_dynamic_getattr()
-                and not _is_enum_owner(owner)
-            ):
-                return
-
             qualname = f"{owner.pytype()}.{node.attrname}"
             if any(
                 pattern.match(qualname) for pattern in self._compiled_generated_members
@@ -1229,20 +1145,11 @@ accessed. Python regular expressions are accepted.",
 
             try:
                 attr_nodes = owner.getattr(node.attrname)
-            except (AttributeError, astroid.DuplicateBasesError):
+            except AttributeError:
                 continue
-            except astroid.InferenceError:
-                # Nothing is known about this owner, so it may have the
-                # attribute: judging the other inferred owners alone would
-                # emit a false positive, bail out as for opaque inference.
-                return
+            except astroid.DuplicateBasesError:
+                continue
             except astroid.NotFoundError:
-                # Avoid false positive in case a decorator supplies member.
-                if (
-                    isinstance(owner, (nodes.FunctionDef, astroid.BoundMethod))
-                    and owner.decorators
-                ):
-                    continue
                 # This can't be moved before the actual .getattr call,
                 # because there can be more values inferred and we are
                 # stopping after the first one which has the attribute in question.
@@ -1310,24 +1217,24 @@ accessed. Python regular expressions are accepted.",
         node: nodes.Attribute | nodes.AssignAttr | nodes.DelAttr,
         owner: SuccessfulInferenceResult,
     ) -> tuple[Literal["c-extension-no-member", "no-member"], str]:
-        if _is_c_extension(owner):
-            return "c-extension-no-member", ""
-        if not self.linter.config.missing_member_hint:
-            return "no-member", ""
-        names = _similar_names(
-            owner,
-            node.attrname,
-            self.linter.config.missing_member_hint_distance,
-            self.linter.config.missing_member_max_choices,
+        suggestions_are_possible = self._suggestion_mode and isinstance(
+            owner, nodes.Module
         )
-        if not names:
-            return "no-member", ""
-        names = [repr(name) for name in names]
-        if len(names) == 1:
-            names_hint = names[0]
+        if suggestions_are_possible and _is_c_extension(owner):
+            msg = "c-extension-no-member"
+            hint = ""
         else:
-            names_hint = f"one of {', '.join(names[:-1])} or {names[-1]}"
-        return "no-member", f"; maybe {names_hint}?"
+            msg = "no-member"
+            if self.linter.config.missing_member_hint:
+                hint = _missing_member_hint(
+                    owner,
+                    node.attrname,
+                    self.linter.config.missing_member_hint_distance,
+                    self.linter.config.missing_member_max_choices,
+                )
+            else:
+                hint = ""
+        return msg, hint  # type: ignore[return-value]
 
     @only_required_for_messages(
         "assignment-from-no-return",
@@ -1336,6 +1243,7 @@ accessed. Python regular expressions are accepted.",
     )
     def visit_assign(self, node: nodes.Assign) -> None:
         """Process assignments in the AST."""
+
         self._check_assignment_from_function_call(node)
         self._check_dundername_is_string(node)
 
@@ -1352,9 +1260,10 @@ accessed. Python regular expressions are accepted.",
             return
 
         # Unwrap to get the actual function node object
-        match function_node:
-            case astroid.BoundMethod(_proxied=astroid.UnboundMethod(_proxied=p)):
-                function_node = p
+        if isinstance(function_node, astroid.BoundMethod) and isinstance(
+            function_node._proxied, astroid.UnboundMethod
+        ):
+            function_node = function_node._proxied._proxied
 
         # Make sure that it's a valid function that we can analyze.
         # Ordered from less expensive to more expensive checks.
@@ -1368,10 +1277,7 @@ accessed. Python regular expressions are accepted.",
         # Handle builtins such as list.sort() or dict.update()
         if self._is_builtin_no_return(node):
             self.add_message(
-                "assignment-from-no-return",
-                node=node,
-                args=self._assignment_from_no_return_args(node.value),
-                confidence=INFERENCE,
+                "assignment-from-no-return", node=node, confidence=INFERENCE
             )
             return
 
@@ -1382,19 +1288,15 @@ accessed. Python regular expressions are accepted.",
             function_node.nodes_of_class(nodes.Return, skip_klass=nodes.FunctionDef)
         )
         if not return_nodes:
-            self.add_message(
-                "assignment-from-no-return",
-                node=node,
-                args=self._assignment_from_no_return_args(node.value),
-                confidence=INFERENCE,
-            )
+            self.add_message("assignment-from-no-return", node=node)
         else:
             for ret_node in return_nodes:
-                match ret_node.value:
-                    case nodes.Const(value=None) | None:
-                        pass
-                    case _:
-                        break
+                if not (
+                    isinstance(ret_node.value, nodes.Const)
+                    and ret_node.value.value is None
+                    or ret_node.value is None
+                ):
+                    break
             else:
                 self.add_message("assignment-from-none", node=node)
 
@@ -1405,66 +1307,41 @@ accessed. Python regular expressions are accepted.",
         return (
             isinstance(function_node, nodes.AsyncFunctionDef)
             or utils.is_error(function_node)
-            # a body ending in an unconditional raise, with no return statement
-            # anywhere, never returns normally
-            or (
-                bool(function_node.body)
-                and isinstance(function_node.body[-1], nodes.Raise)
-                and not any(
-                    function_node.nodes_of_class(
-                        nodes.Return,
-                        skip_klass=(nodes.FunctionDef, nodes.Lambda),
-                    )
-                )
-            )
             or function_node.is_generator()
             or function_node.is_abstract(pass_is_abstract=False)
         )
 
     @staticmethod
     def _is_builtin_no_return(node: nodes.Assign) -> bool:
-        match node.value:
-            case nodes.Call(func=nodes.Attribute(expr=expr, attrname=attr)):
-                return (
-                    bool(inferred := utils.safe_infer(expr))
-                    and isinstance(inferred, bases.Instance)
-                    and attr in BUILTINS_IMPLICIT_RETURN_NONE.get(inferred.pytype(), ())
-                )
-        return False
-
-    def _assignment_from_no_return_args(self, call: nodes.Call) -> tuple[str, str]:
-        """Get the name of the called function and a hint about what to use instead."""
-        match call.func:
-            case nodes.Attribute(attrname=name) | nodes.Name(name=name):
-                pass
-            case _:
-                name = call.func.as_string()
-        suggestion = self._known_side_effects_only_functions.get(name)
-        hint = (
-            f", did you mean to use '{suggestion}(...)' instead?" if suggestion else ""
+        return (
+            isinstance(node.value, nodes.Call)
+            and isinstance(node.value.func, nodes.Attribute)
+            and bool(inferred := utils.safe_infer(node.value.func.expr))
+            and isinstance(inferred, bases.Instance)
+            and node.value.func.attrname
+            in BUILTINS_IMPLICIT_RETURN_NONE.get(inferred.pytype(), ())
         )
-        return name, hint
 
     def _check_dundername_is_string(self, node: nodes.Assign) -> None:
         """Check a string is assigned to self.__name__."""
+
         # Check the left-hand side of the assignment is <something>.__name__
         lhs = node.targets[0]
         if not isinstance(lhs, nodes.AssignAttr):
             return
-        if lhs.attrname != "__name__":
+        if not lhs.attrname == "__name__":
             return
 
         # If the right-hand side is not a string
         rhs = node.value
         if isinstance(rhs, nodes.Const) and isinstance(rhs.value, str):
             return
-        match inferred := utils.safe_infer(rhs):
-            case _ if not inferred:
-                return
-            case nodes.Const(value=str()):
-                pass
-            case _:
-                self.add_message("non-str-assignment-to-dunder-name", node=node)
+        inferred = utils.safe_infer(rhs)
+        if not inferred:
+            return
+        if not (isinstance(inferred, nodes.Const) and isinstance(inferred.value, str)):
+            # Add the message
+            self.add_message("non-str-assignment-to-dunder-name", node=node)
 
     def _check_uninferable_call(self, node: nodes.Call) -> None:
         """Check that the given uninferable Call node does not
@@ -1485,7 +1362,7 @@ accessed. Python regular expressions are accepted.",
 
         try:
             attrs = klass._proxied.getattr(node.func.attrname)
-        except (astroid.NotFoundError, astroid.InferenceError):
+        except astroid.NotFoundError:
             return
 
         for attr in attrs:
@@ -1559,27 +1436,9 @@ accessed. Python regular expressions are accepted.",
         if calling_parg_names != called_param_names[: len(calling_parg_names)]:
             self.add_message("arguments-out-of-order", node=node, args=())
 
-    def _check_isinstance_args(self, node: nodes.Call, callable_name: str) -> None:
-        if len(node.args) > 2:
-            # for when isinstance called with too many args
-            self.add_message(
-                "too-many-function-args",
-                node=node,
-                args=(callable_name,),
-                confidence=HIGH,
-            )
-        elif len(node.args) < 2:
-            # NOTE: Hard-coding the parameters for `isinstance` is fragile,
-            # but as noted elsewhere, built-in functions do not provide
-            # argument info, making this necessary for now.
-            parameters = ("'_obj'", "'__class_or_tuple'")
-            for parameter in parameters[len(node.args) :]:
-                self.add_message(
-                    "no-value-for-parameter",
-                    node=node,
-                    args=(parameter, callable_name),
-                    confidence=HIGH,
-                )
+    def _check_isinstance_args(self, node: nodes.Call) -> None:
+        if len(node.args) != 2:
+            # isinstance called with wrong number of args
             return
 
         second_arg = node.args[1]
@@ -1595,7 +1454,7 @@ accessed. Python regular expressions are accepted.",
         """Check that called functions/methods are inferred to callable objects,
         and that passed arguments match the parameters in the inferred function.
         """
-        called = safe_infer(node.func, compare_constructors=True)
+        called = safe_infer(node.func)
 
         self._check_not_callable(node, called)
 
@@ -1609,7 +1468,7 @@ accessed. Python regular expressions are accepted.",
         if called.args.args is None:
             if called.name == "isinstance":
                 # Verify whether second argument of isinstance is a valid type
-                self._check_isinstance_args(node, callable_name)
+                self._check_isinstance_args(node)
             # Built-in functions have no argument information.
             return
 
@@ -1620,7 +1479,7 @@ accessed. Python regular expressions are accepted.",
 
         # Build the set of keyword arguments, checking for duplicate keywords,
         # and count the positional arguments.
-        call_site = arguments.CallSite.from_call(node)
+        call_site = astroid.arguments.CallSite.from_call(node)
 
         # Warn about duplicated keyword arguments, such as `f=24, **{'f': 24}`
         for keyword in call_site.duplicated_keywords:
@@ -1650,9 +1509,9 @@ accessed. Python regular expressions are accepted.",
                 node, node_scope
             )
         else:
-            has_no_context_positional_variadic = has_no_context_keywords_variadic = (
-                False
-            )
+            has_no_context_positional_variadic = (
+                has_no_context_keywords_variadic
+            ) = False
 
         # These are coming from the functools.partial implementation in astroid
         already_filled_positionals = getattr(called, "filled_positionals", 0)
@@ -1667,10 +1526,10 @@ accessed. Python regular expressions are accepted.",
         # includes an implicit `self` argument which is not present in `called.args`.
         if (
             isinstance(node.frame(), nodes.ClassDef)
+            and isinstance(node.parent, (nodes.Assign, nodes.AnnAssign))
             and isinstance(called, nodes.FunctionDef)
             and called in node.frame().body
             and num_positional_args > 0
-            and "builtins.staticmethod" not in called.decoratornames()
         ):
             num_positional_args -= 1
 
@@ -1712,9 +1571,7 @@ accessed. Python regular expressions are accepted.",
             elif not overload_function:
                 # Too many positional arguments.
                 self.add_message(
-                    "too-many-function-args",
-                    node=node,
-                    args=(callable_name,),
+                    "too-many-function-args", node=node, args=(callable_name,)
                 )
                 break
 
@@ -1774,27 +1631,15 @@ accessed. Python regular expressions are accepted.",
                 )
 
         # 3. Match the **kwargs, if any.
-        # CallSite unpacks literal ``**{...}`` operands into keyword_arguments
-        # in step 2. We therefore only assume **kwargs covers the remaining
-        # named and keyword-only parameters when its full key set is not
-        # statically provable: the enclosing scope forwards a variadic kwarg
-        # without context (``def wrap(**kw): f(**kw)``), or at least one
-        # ``**operand`` is not a literal Dict (Name, Call, subscript, ...).
-        # A name bound to a dict literal is not enough, the dict can be
-        # filled after its creation (``d["y"] = ...``, see #10029). A literal
-        # ``f(**{"y": ...})`` keeps the gate closed and lets
-        # ``no-value-for-parameter`` and ``missing-kwoa`` fire (see #8785).
-        kwargs_might_supply_more = any(
-            not isinstance(kw.value, nodes.Dict) for kw in node.kwargs
-        )
-        if node.kwargs and (
-            has_no_context_keywords_variadic or kwargs_might_supply_more
-        ):
+        if node.kwargs:
             for i, [(name, _defval), _assigned] in enumerate(parameters):
+                # Assume that *kwargs provides values for all remaining
+                # unassigned named parameters.
                 if name is not None:
                     parameters[i] = (parameters[i][0], True)
-            for kwparam in kwparams.values():
-                kwparam[1] = True
+                else:
+                    # **kwargs can't assign to tuples.
+                    pass
 
         # Check that any parameters without a default have been assigned
         # values.
@@ -1833,7 +1678,6 @@ accessed. Python regular expressions are accepted.",
         if not func.decorators:
             return False
 
-        has_signature_changing_decorator = False
         for decorator in func.decorators.nodes:
             inferred = safe_infer(decorator)
 
@@ -1846,24 +1690,7 @@ accessed. Python regular expressions are accepted.",
             if not isinstance(inferred, nodes.FunctionDef):
                 return False
 
-            if _returns_first_argument(inferred):
-                # A pass-through decorator leaves the signature unchanged
-                continue
-
-            has_signature_changing_decorator = True
-            try:
-                return_values = list(inferred.infer_call_result(caller=None))
-            except InferenceError:
-                return False
-
-            if all(isinstance(value, util.UninferableBase) for value in return_values):
-                # An opaque decorator may return a wrapper that accepts the keyword
-                return True
-
-            for return_value in return_values:
-                if isinstance(return_value, util.UninferableBase):
-                    continue
-
+            for return_value in inferred.infer_call_result(caller=None):
                 # infer_call_result() returns nodes.Const.None for None return values
                 # so this also catches non-returning decorators
                 if not isinstance(return_value, nodes.FunctionDef):
@@ -1879,17 +1706,16 @@ accessed. Python regular expressions are accepted.",
 
                 return False
 
-        return has_signature_changing_decorator
+        return True
 
     def _check_invalid_sequence_index(self, subscript: nodes.Subscript) -> None:
         # Look for index operations where the parent is a sequence type.
         # If the types can be determined, only allow indices to be int,
         # slice or instances with __index__.
         parent_type = safe_infer(subscript.value)
-        if not (
-            isinstance(parent_type, (nodes.ClassDef, astroid.Instance))
-            and has_known_bases(parent_type)
-        ):
+        if not isinstance(
+            parent_type, (nodes.ClassDef, astroid.Instance)
+        ) or not has_known_bases(parent_type):
             return None
 
         # Determine what method on the parent this index will use
@@ -1916,35 +1742,35 @@ accessed. Python regular expressions are accepted.",
             IndexError,
         ):
             return None
-        if not (
-            isinstance(itemmethod, nodes.FunctionDef)
-            and itemmethod.root().name == "builtins"
-            and itemmethod.parent
-            and itemmethod.parent.frame().name in SEQUENCE_TYPES
+        if (
+            not isinstance(itemmethod, nodes.FunctionDef)
+            or itemmethod.root().name != "builtins"
+            or not itemmethod.parent
+            or itemmethod.parent.frame().name not in SEQUENCE_TYPES
         ):
             return None
 
         index_type = safe_infer(subscript.slice)
         if index_type is None or isinstance(index_type, util.UninferableBase):
             return None
-        match index_type:
-            case nodes.Const(value=int()):
-                # Constants must be of type int
+        # Constants must be of type int
+        if isinstance(index_type, nodes.Const):
+            if isinstance(index_type.value, int):
                 return None
-            case astroid.Instance():
-                # Instance values must be int, slice, or have an __index__ method
-                if index_type.pytype() in {"builtins.int", "builtins.slice"}:
-                    return None
-                try:
-                    index_type.getattr("__index__")
-                    return None
-                except astroid.NotFoundError:
-                    pass
-            case nodes.Slice():
-                # A slice can be present
-                # here after inferring the index node, which could
-                # be a `slice(...)` call for instance.
-                return self._check_invalid_slice_index(index_type)
+        # Instance values must be int, slice, or have an __index__ method
+        elif isinstance(index_type, astroid.Instance):
+            if index_type.pytype() in {"builtins.int", "builtins.slice"}:
+                return None
+            try:
+                index_type.getattr("__index__")
+                return None
+            except astroid.NotFoundError:
+                pass
+        elif isinstance(index_type, nodes.Slice):
+            # A slice can be present
+            # here after inferring the index node, which could
+            # be a `slice(...)` call for instance.
+            return self._check_invalid_slice_index(index_type)
 
         # Anything else is an error
         self.add_message("invalid-sequence-index", node=subscript)
@@ -1975,8 +1801,8 @@ accessed. Python regular expressions are accepted.",
             # Ignore descriptor instances
             if "__get__" in inferred_call.locals:
                 return
-            # These instances are callable despite not exposing __call__ in astroid.
-            if inferred_call.qname() in {"builtins.function", "typing.NamedTuple"}:
+            # NamedTuple instances are callable
+            if inferred_call.qname() == "typing.NamedTuple":
                 return
 
         self.add_message("not-callable", node=node, args=node.func.as_string())
@@ -1988,23 +1814,25 @@ accessed. Python regular expressions are accepted.",
             if index is None:
                 continue
 
-            match index_type := safe_infer(index):
-                case _ if not index_type:
-                    continue
-                case nodes.Const(value=int() | None):
-                    # Constants must be of type int or None
-                    continue
-                case astroid.Instance():
-                    # Instance values must be of type int, None or an object
-                    # with __index__
-                    if index_type.pytype() in {"builtins.int", "builtins.NoneType"}:
-                        continue
+            index_type = safe_infer(index)
+            if index_type is None or isinstance(index_type, util.UninferableBase):
+                continue
 
-                    try:
-                        index_type.getattr("__index__")
-                        return
-                    except astroid.NotFoundError:
-                        pass
+            # Constants must be of type int or None
+            if isinstance(index_type, nodes.Const):
+                if isinstance(index_type.value, (int, type(None))):
+                    continue
+            # Instance values must be of type int, None or an object
+            # with __index__
+            elif isinstance(index_type, astroid.Instance):
+                if index_type.pytype() in {"builtins.int", "builtins.NoneType"}:
+                    continue
+
+                try:
+                    index_type.getattr("__index__")
+                    return
+                except astroid.NotFoundError:
+                    pass
             invalid_slices_nodes.append(index)
 
         invalid_slice_step = (
@@ -2026,19 +1854,15 @@ accessed. Python regular expressions are accepted.",
                 nodes.List,
                 nodes.Dict,
                 nodes.Tuple,
-                objects.FrozenSet,
+                astroid.objects.FrozenSet,
                 nodes.Set,
             )
             if not (
                 isinstance(inferred, known_objects)
-                or (
-                    isinstance(inferred, nodes.Const)
-                    and inferred.pytype() in {"builtins.str", "builtins.bytes"}
-                )
-                or (
-                    isinstance(inferred, astroid.bases.Instance)
-                    and inferred.pytype() == "builtins.range"
-                )
+                or isinstance(inferred, nodes.Const)
+                and inferred.pytype() in {"builtins.str", "builtins.bytes"}
+                or isinstance(inferred, astroid.bases.Instance)
+                and inferred.pytype() == "builtins.range"
             ):
                 # Might be an instance that knows how to handle this slice object
                 return
@@ -2047,117 +1871,80 @@ accessed. Python regular expressions are accepted.",
         if invalid_slice_step:
             self.add_message("invalid-slice-step", node=node.step, confidence=HIGH)
 
-    @only_required_for_messages(
-        "not-context-manager", "async-context-manager-with-regular-with"
-    )
+    @only_required_for_messages("not-context-manager")
     def visit_with(self, node: nodes.With) -> None:
         for ctx_mgr, _ in node.items:
             context = astroid.context.InferenceContext()
-            match inferred := safe_infer(ctx_mgr, context=context):
-                case _ if not inferred:
+            inferred = safe_infer(ctx_mgr, context=context)
+            if inferred is None or isinstance(inferred, util.UninferableBase):
+                continue
+
+            if isinstance(inferred, astroid.bases.Generator):
+                # Check if we are dealing with a function decorated
+                # with contextlib.contextmanager.
+                if decorated_with(
+                    inferred.parent, self.linter.config.contextmanager_decorators
+                ):
                     continue
-                case bases.Generator():
-                    # Check if we are dealing with a function decorated
-                    # with contextlib.contextmanager.
-                    if decorated_with(
-                        inferred.parent, self.linter.config.contextmanager_decorators
-                    ):
+                # If the parent of the generator is not the context manager itself,
+                # that means that it could have been returned from another
+                # function which was the real context manager.
+                # The following approach is more of a hack rather than a real
+                # solution: walk all the inferred statements for the
+                # given *ctx_mgr* and if you find one function scope
+                # which is decorated, consider it to be the real
+                # manager and give up, otherwise emit not-context-manager.
+                # See the test file for not_context_manager for a couple
+                # of self explaining tests.
+
+                # Retrieve node from all previously visited nodes in the
+                # inference history
+                context_path_names: Iterator[Any] = filter(
+                    None, _unflatten(context.path)
+                )
+                inferred_paths = _flatten_container(
+                    safe_infer(path) for path in context_path_names
+                )
+                for inferred_path in inferred_paths:
+                    if not inferred_path:
                         continue
-                    # Check if it's an AsyncGenerator decorated with asynccontextmanager
-                    if isinstance(inferred, bases.AsyncGenerator):
-                        async_decorators = ["contextlib.asynccontextmanager"]
-                        if decorated_with(inferred.parent, async_decorators):
-                            self.add_message(
-                                "async-context-manager-with-regular-with",
-                                node=node,
-                                args=(inferred.parent.name,),
-                                confidence=INFERENCE,
-                            )
+                    scope = inferred_path.scope()
+                    if not isinstance(scope, nodes.FunctionDef):
+                        continue
+                    if decorated_with(
+                        scope, self.linter.config.contextmanager_decorators
+                    ):
+                        break
+                else:
+                    self.add_message(
+                        "not-context-manager", node=node, args=(inferred.name,)
+                    )
+            else:
+                try:
+                    inferred.getattr("__enter__")
+                    inferred.getattr("__exit__")
+                except astroid.NotFoundError:
+                    if isinstance(inferred, astroid.Instance):
+                        # If we do not know the bases of this class,
+                        # just skip it.
+                        if not has_known_bases(inferred):
                             continue
-                    # If the parent of the generator is not the context manager itself,
-                    # that means that it could have been returned from another
-                    # function which was the real context manager.
-                    # The following approach is more of a hack rather than a real
-                    # solution: walk all the inferred statements for the
-                    # given *ctx_mgr* and if you find one function scope
-                    # which is decorated, consider it to be the real
-                    # manager and give up, otherwise emit not-context-manager.
-                    # See the test file for not_context_manager for a couple
-                    # of self explaining tests.
-
-                    # Retrieve node from all previously visited nodes in the
-                    # inference history
-                    for inferred_path, _ in context.path:
-                        if not inferred_path:
-                            continue
-                        if isinstance(inferred_path, nodes.Call):
-                            scope = safe_infer(inferred_path.func)
-                        else:
-                            scope = inferred_path.scope()
-                        if not isinstance(scope, nodes.FunctionDef):
-                            continue
-                        if decorated_with(
-                            scope, self.linter.config.contextmanager_decorators
+                        # Just ignore mixin classes.
+                        if (
+                            "not-context-manager"
+                            in self.linter.config.ignored_checks_for_mixins
                         ):
-                            break
-                    else:
-                        self.add_message(
-                            "not-context-manager", node=node, args=(inferred.name,)
-                        )
-                case _:
-                    try:
-                        inferred.getattr("__enter__")
-                        inferred.getattr("__exit__")
-                    except astroid.NotFoundError:
-                        if isinstance(inferred, astroid.Instance):
-                            # If we do not know the bases of this class,
-                            # just skip it.
-                            if not has_known_bases(inferred):
+                            if inferred.name[-5:].lower() == "mixin":
                                 continue
-                            # Just ignore mixin classes.
-                            if (
-                                "not-context-manager"
-                                in self.linter.config.ignored_checks_for_mixins
-                            ):
-                                if inferred.name[-5:].lower() == "mixin":
-                                    continue
 
-                        # Only read ``name`` from nodes known to define it; any
-                        # other inferred result (e.g. a ``Slice`` from
-                        # ``slice(...)``) has no ``name``, so fall back to the
-                        # inferred type's name to keep the message informative
-                        # without risking an ``AttributeError``.
-                        if isinstance(
-                            inferred,
-                            (
-                                nodes.ClassDef,
-                                nodes.FunctionDef,
-                                nodes.Lambda,
-                                nodes.Module,
-                                bases.BaseInstance,
-                            ),
-                        ):
-                            inferred_name = inferred.name
-                        else:
-                            inferred_name = inferred.pytype().rsplit(".", 1)[-1]
-                        self.add_message(
-                            "not-context-manager", node=node, args=(inferred_name,)
-                        )
-                    except AttributeError:
-                        # Some inferred results (e.g. a TypeVar bound by a
-                        # `type` statement) are not class-like nodes and have
-                        # no ``getattr``: they can never be context managers,
-                        # so report ``not-context-manager`` with the inferred
-                        # type's name instead of crashing.
-                        self.add_message(
-                            "not-context-manager",
-                            node=node,
-                            args=(inferred.pytype().rsplit(".", 1)[-1],),
-                        )
+                    self.add_message(
+                        "not-context-manager", node=node, args=(inferred.name,)
+                    )
 
     @only_required_for_messages("invalid-unary-operand-type")
     def visit_unaryop(self, node: nodes.UnaryOp) -> None:
         """Detect TypeErrors for unary operands."""
+
         for error in node.type_errors():
             # Let the error customize its output.
             self.add_message("invalid-unary-operand-type", args=str(error), node=node)
@@ -2172,10 +1959,9 @@ accessed. Python regular expressions are accepted.",
         if self._py310_plus:  # 310+ supports the new syntax
             return
 
-        if (
-            isinstance(node.parent, TYPE_ANNOTATION_NODES_TYPES)
-            and not self._postponed_evaluation_enabled
-        ):
+        if isinstance(
+            node.parent, TYPE_ANNOTATION_NODES_TYPES
+        ) and not is_postponed_evaluation_enabled(node):
             # Use in type annotations only allowed if
             # postponed evaluation is enabled.
             self._check_unsupported_alternative_union_syntax(node)
@@ -2197,7 +1983,7 @@ accessed. Python regular expressions are accepted.",
             # Make sure to filter context if postponed evaluation is enabled
             # and parent is allowed node type.
             allowed_nested_syntax = False
-            if self._postponed_evaluation_enabled:
+            if is_postponed_evaluation_enabled(node):
                 parent_node = node.parent
                 while True:
                     if isinstance(parent_node, TYPE_ANNOTATION_NODES_TYPES):
@@ -2346,30 +2132,28 @@ accessed. Python regular expressions are accepted.",
         self._check_invalid_sequence_index(node)
 
         supported_protocol: Callable[[Any, Any], bool] | None = None
-        match node.value:
-            case nodes.ListComp() | nodes.DictComp():
-                return
+        if isinstance(node.value, (nodes.ListComp, nodes.DictComp)):
+            return
 
-            case nodes.Dict():
-                # Assert dict key is hashable
-                if not is_hashable(node.slice):
-                    self.add_message(
-                        "unhashable-member",
-                        node=node.value,
-                        args=(node.slice.as_string(), "key", "dict"),
-                        confidence=INFERENCE,
-                    )
+        if isinstance(node.value, nodes.Dict):
+            # Assert dict key is hashable
+            if not is_hashable(node.slice):
+                self.add_message(
+                    "unhashable-member",
+                    node=node.value,
+                    args=(node.slice.as_string(), "key", "dict"),
+                    confidence=INFERENCE,
+                )
 
-        match node.ctx:
-            case astroid.Context.Load:
-                supported_protocol = supports_getitem
-                msg = "unsubscriptable-object"
-            case astroid.Context.Store:
-                supported_protocol = supports_setitem
-                msg = "unsupported-assignment-operation"
-            case astroid.Context.Del:
-                supported_protocol = supports_delitem
-                msg = "unsupported-delete-operation"
+        if node.ctx == astroid.Context.Load:
+            supported_protocol = supports_getitem
+            msg = "unsubscriptable-object"
+        elif node.ctx == astroid.Context.Store:
+            supported_protocol = supports_setitem
+            msg = "unsupported-assignment-operation"
+        elif node.ctx == astroid.Context.Del:
+            supported_protocol = supports_delitem
+            msg = "unsupported-delete-operation"
 
         if isinstance(node.value, nodes.SetComp):
             self.add_message(msg, args=node.value.as_string(), node=node.value)
@@ -2398,9 +2182,12 @@ accessed. Python regular expressions are accepted.",
         ):
             self.add_message(msg, args=node.value.as_string(), node=node.value)
 
-    @only_required_for_messages("dict-iter-missing-items")
+    @only_required_for_messages("dict-items-missing-iter")
     def visit_for(self, node: nodes.For) -> None:
-        if not (isinstance(node.target, nodes.Tuple) and len(node.target.elts) == 2):
+        if not isinstance(node.target, nodes.Tuple):
+            # target is not a tuple
+            return
+        if not len(node.target.elts) == 2:
             # target is not a tuple of two elements
             return
 
@@ -2429,11 +2216,10 @@ accessed. Python regular expressions are accepted.",
     def _check_await_outside_coroutine(self, node: nodes.Await) -> None:
         node_scope = node.scope()
         while not isinstance(node_scope, nodes.Module):
-            match node_scope:
-                case nodes.AsyncFunctionDef():
-                    return
-                case nodes.FunctionDef() | nodes.Lambda():
-                    break
+            if isinstance(node_scope, nodes.AsyncFunctionDef):
+                return
+            if isinstance(node_scope, nodes.FunctionDef):
+                break
             node_scope = node_scope.parent.scope()
         self.add_message("await-outside-async", node=node)
 
@@ -2479,11 +2265,11 @@ class IterableChecker(BaseChecker):
             return False
         for decorator in inferred_func.decorators.nodes:
             inferred_decorator = safe_infer(decorator)
-            if (
-                isinstance(inferred_decorator, nodes.FunctionDef)
-                and inferred_decorator.qname() == ASYNCIO_COROUTINE
-            ):
-                return True
+            if not isinstance(inferred_decorator, nodes.FunctionDef):
+                continue
+            if inferred_decorator.qname() != ASYNCIO_COROUTINE:
+                continue
+            return True
         return False
 
     def _check_iterable(self, node: nodes.NodeNG, check_async: bool = False) -> None:
@@ -2527,37 +2313,25 @@ class IterableChecker(BaseChecker):
         for kwarg in node.kwargs:
             self._check_mapping(kwarg.value)
 
-    def _check_comprehension_generators(self, node: nodes.ComprehensionScope) -> None:
+    @only_required_for_messages("not-an-iterable")
+    def visit_listcomp(self, node: nodes.ListComp) -> None:
         for gen in node.generators:
             self._check_iterable(gen.iter, check_async=gen.is_async)
 
-    def _check_comprehension(
-        self, node: nodes.ListComp | nodes.SetComp | nodes.GeneratorExp
-    ) -> None:
-        self._check_comprehension_generators(node)
-        # PEP 798 unpacking: ``[*element for ... ]`` iterates the element too.
-        if isinstance(node.elt, nodes.Starred):
-            self._check_iterable(node.elt.value)
-
     @only_required_for_messages("not-an-iterable")
-    def visit_listcomp(self, node: nodes.ListComp) -> None:
-        self._check_comprehension(node)
-
-    @only_required_for_messages("not-an-iterable", "not-a-mapping")
     def visit_dictcomp(self, node: nodes.DictComp) -> None:
-        self._check_comprehension_generators(node)
-        # PEP 798 unpacking: ``{**element for ...}`` merges the element, which
-        # astroid represents with a ``DictUnpack`` key.
-        if isinstance(node.key, nodes.DictUnpack):
-            self._check_mapping(node.value)
+        for gen in node.generators:
+            self._check_iterable(gen.iter, check_async=gen.is_async)
 
     @only_required_for_messages("not-an-iterable")
     def visit_setcomp(self, node: nodes.SetComp) -> None:
-        self._check_comprehension(node)
+        for gen in node.generators:
+            self._check_iterable(gen.iter, check_async=gen.is_async)
 
     @only_required_for_messages("not-an-iterable")
     def visit_generatorexp(self, node: nodes.GeneratorExp) -> None:
-        self._check_comprehension(node)
+        for gen in node.generators:
+            self._check_iterable(gen.iter, check_async=gen.is_async)
 
 
 def register(linter: PyLinter) -> None:

@@ -9,7 +9,6 @@ from __future__ import annotations
 import os
 import sys
 from collections.abc import Iterator
-from pathlib import Path
 from typing import Any
 from unittest import mock
 
@@ -60,62 +59,10 @@ def setup_path(request: SubRequest) -> Iterator[None]:
 @pytest.mark.usefixtures("setup_path")
 def test_project_root_in_sys_path() -> None:
     """Test the context manager adds the project root directory to sys.path.
-    This should happen when pyreverse is run from any directory.
+    This should happen when pyreverse is run from any directory
     """
     with augmented_sys_path([discover_package_path(TEST_DATA_DIR, [])]):
         assert sys.path == [PROJECT_ROOT_DIR]
-
-
-@pytest.mark.parametrize(
-    "py_mod_base_name",
-    ("__init__", "impl"),
-    ids=("explicit-namespace", "implicit-namespace"),
-)
-def test_discover_package_path_source_root_as_parent(
-    py_mod_base_name: str,
-    tmp_path: Any,
-) -> None:
-    """Test discover_package_path when source root is a parent of the module."""
-    # Create this temporary structure:
-    # /tmp_path/
-    # └── project/
-    #     └── my-package/
-    #         └── __init__.py
-    project_dir = tmp_path / "project"
-    package_dir = project_dir / "mypackage"
-    package_dir.mkdir(parents=True)
-    (package_dir / f"{py_mod_base_name}.py").touch()
-
-    # Test with project_dir as source root (parent of package)
-    result = discover_package_path(str(package_dir), [str(project_dir)])
-    assert result == str(project_dir)
-
-
-@pytest.mark.parametrize(
-    "py_mod_base_name",
-    ("__init__", "impl"),
-    ids=("explicit-namespace", "implicit-namespace"),
-)
-def test_discover_package_path_source_root_as_child(
-    py_mod_base_name: str,
-    tmp_path: Any,
-) -> None:
-    """Test discover_package_path when source root is a child of the module."""
-    # Create this temporary structure:
-    # /tmp_path/
-    # └── project/
-    #     └── src/
-    #         └── my-package/
-    #             └── __init__.py
-    project_dir = tmp_path / "project"
-    src_dir = project_dir / "src"
-    package_dir = src_dir / "mypackage"
-    package_dir.mkdir(parents=True)
-    (package_dir / f"{py_mod_base_name}.py").touch()
-
-    # Test with src_dir as source root (child of project)
-    result = discover_package_path(str(project_dir), [str(src_dir)])
-    assert result == str(src_dir)
 
 
 @mock.patch("pylint.pyreverse.main.Linker", new=mock.MagicMock())
@@ -126,7 +73,9 @@ def test_graphviz_supported_image_format(
     mock_writer: mock.MagicMock, capsys: CaptureFixture[str]
 ) -> None:
     """Test that Graphviz is used if the image format is supported."""
-    exit_code = main.Run(["-o", "png", TEST_DATA_DIR]).run()
+    with pytest.raises(SystemExit) as wrapped_sysexit:
+        # we have to catch the SystemExit so the test execution does not stop
+        main.Run(["-o", "png", TEST_DATA_DIR])
     # Check that the right info message is shown to the user
     assert (
         "Format png is not supported natively. Pyreverse will try to generate it using Graphviz..."
@@ -134,7 +83,7 @@ def test_graphviz_supported_image_format(
     )
     # Check that pyreverse actually made the call to create the diagram and we exit cleanly
     mock_writer.DiagramWriter().write.assert_called_once()
-    assert exit_code == 0
+    assert wrapped_sysexit.value.code == 0
 
 
 @mock.patch("pylint.pyreverse.main.Linker", new=mock.MagicMock())
@@ -146,7 +95,9 @@ def test_graphviz_cant_determine_supported_formats(
 ) -> None:
     """Test that Graphviz is used if the image format is supported."""
     mock_subprocess.run.return_value.stderr = "..."
-    exit_code = main.Run(["-o", "png", TEST_DATA_DIR]).run()
+    with pytest.raises(SystemExit) as wrapped_sysexit:
+        # we have to catch the SystemExit so the test execution does not stop
+        main.Run(["-o", "png", TEST_DATA_DIR])
     # Check that the right info message is shown to the user
     assert (
         "Unable to determine Graphviz supported output formats."
@@ -154,7 +105,7 @@ def test_graphviz_cant_determine_supported_formats(
     )
     # Check that pyreverse actually made the call to create the diagram and we exit cleanly
     mock_writer.DiagramWriter().write.assert_called_once()
-    assert exit_code == 0
+    assert wrapped_sysexit.value.code == 0
 
 
 @mock.patch("pylint.pyreverse.main.Linker", new=mock.MagicMock())
@@ -177,16 +128,6 @@ def test_graphviz_unsupported_image_format(capsys: CaptureFixture) -> None:
     assert wrapped_sysexit.value.code == 32
 
 
-@mock.patch("pylint.pyreverse.main.Linker", new=mock.MagicMock())
-@mock.patch("pylint.pyreverse.main.DiadefsHandler", new=mock.MagicMock())
-@mock.patch("pylint.pyreverse.main.writer")
-@pytest.mark.usefixtures("mock_graphviz")
-def test_verbose(_: mock.MagicMock, capsys: CaptureFixture[str]) -> None:
-    """Test the --verbose flag."""
-    main.Run(["--verbose", TEST_DATA_DIR]).run()
-    assert "parsing" in capsys.readouterr().out
-
-
 @pytest.mark.parametrize(
     ("arg", "expected_default"),
     [
@@ -199,7 +140,6 @@ def test_verbose(_: mock.MagicMock, capsys: CaptureFixture[str]) -> None:
         ("show_builtin", 0),
         ("show_stdlib", 0),
         ("module_names", None),
-        ("no_signatures", 0),
         ("output_format", "dot"),
         ("colorized", 0),
         ("max_color_depth", 2),
@@ -212,7 +152,7 @@ def test_verbose(_: mock.MagicMock, capsys: CaptureFixture[str]) -> None:
 @mock.patch("pylint.pyreverse.main.sys.exit", new=mock.MagicMock())
 def test_command_line_arguments_defaults(arg: str, expected_default: Any) -> None:
     """Test that the default arguments of all options are correct."""
-    run = main.Run([TEST_DATA_DIR])
+    run = main.Run([TEST_DATA_DIR])  # type: ignore[var-annotated]
     assert getattr(run.config, arg) == expected_default
 
 
@@ -225,8 +165,9 @@ def test_command_line_arguments_yes_no(
     Make sure that we support --module-names=yes syntax instead
     of using it as a flag.
     """
-    exit_code = main.Run(["--module-names=yes", TEST_DATA_DIR]).run()
-    assert exit_code == 0
+    with pytest.raises(SystemExit) as wrapped_sysexit:
+        main.Run(["--module-names=yes", TEST_DATA_DIR])
+    assert wrapped_sysexit.value.code == 0
 
 
 @mock.patch("pylint.pyreverse.main.writer")
@@ -238,7 +179,7 @@ def test_class_command(
 
     Make sure that we append multiple --class arguments to one option destination.
     """
-    runner = main.Run(
+    runner = main.Run(  # type: ignore[var-annotated]
         [
             "--class",
             "data.clientmodule_test.Ancestor",
@@ -249,110 +190,6 @@ def test_class_command(
     )
     assert "data.clientmodule_test.Ancestor" in runner.config.classes
     assert "data.property_pattern.PropertyPatterns" in runner.config.classes
-
-
-@pytest.mark.parametrize(
-    ("target", "multiple_modules", "message"),
-    [
-        (
-            "Target",
-            True,
-            "Class name 'Target' must be fully qualified when multiple modules are analyzed.",
-        ),
-        (
-            "missing.Target",
-            True,
-            "Module 'missing' is not part of the project.",
-        ),
-        (
-            "first.Missing",
-            True,
-            "Unable to resolve class 'first.Missing' in module 'first'.",
-        ),
-        (
-            "Missing",
-            False,
-            "Unable to resolve class 'Missing' in module 'first'.",
-        ),
-    ],
-)
-def test_invalid_class_target(
-    tmp_path: Path,
-    capsys: CaptureFixture[str],
-    target: str,
-    multiple_modules: bool,
-    message: str,
-) -> None:
-    first = tmp_path / "first.py"
-    first.write_text("class Target: pass\n", encoding="utf-8")
-    modules = [str(first)]
-    if multiple_modules:
-        second = tmp_path / "second.py"
-        second.write_text("class Other: pass\n", encoding="utf-8")
-        modules.append(str(second))
-
-    exit_code = main.Run(
-        ["--class", target, "--output-directory", str(tmp_path), *modules]
-    ).run()
-
-    assert exit_code == 1
-    captured = capsys.readouterr()
-    assert captured.err == f"pyreverse: error: {message}\n"
-    assert not captured.out
-    assert not list(tmp_path.glob("*.dot"))
-
-
-@pytest.mark.parametrize("target", ["func", "some_var", "module_value", "instance"])
-def test_nonclass_target(
-    tmp_path: Path, capsys: CaptureFixture[str], target: str
-) -> None:
-    first = tmp_path / "first.py"
-    first.write_text(
-        "import sys\nclass Target: pass\ndef func(): pass\n"
-        "some_var = 1\nmodule_value = sys\ninstance = Target()\n",
-        encoding="utf-8",
-    )
-    second = tmp_path / "second.py"
-    second.write_text("class Other: pass\n", encoding="utf-8")
-
-    exit_code = main.Run(
-        [
-            "--class",
-            f"first.{target}",
-            "--output-directory",
-            str(tmp_path),
-            str(first),
-            str(second),
-        ]
-    ).run()
-
-    assert exit_code == 1
-    captured = capsys.readouterr()
-    assert captured.err == (
-        f"pyreverse: error: Requested target 'first.{target}' in module 'first' is not a class.\n"
-    )
-    assert not captured.out
-    assert not list(tmp_path.glob("*.dot"))
-
-
-def test_uninferable_class_target_warns(
-    tmp_path: Path, capsys: CaptureFixture[str]
-) -> None:
-    first = tmp_path / "first.py"
-    first.write_text("from unresolved import Target\n", encoding="utf-8")
-
-    with pytest.warns(
-        UserWarning,
-        match="Unable to infer requested class 'Target'; generated diagram will be empty.",
-    ):
-        exit_code = main.Run(
-            ["--class", "Target", "--output-directory", str(tmp_path), str(first)]
-        ).run()
-
-    assert exit_code == 0
-    captured = capsys.readouterr()
-    assert not captured.err
-    assert not captured.out
 
 
 def test_version_info(

@@ -1,7 +1,6 @@
 # pylint: disable=missing-docstring,wrong-import-position,unnecessary-dunder-call
 
-# +1: [too-many-arguments, too-many-positional-arguments]
-def stupid_function(arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9):
+def stupid_function(arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9): # [too-many-arguments]
     return arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9
 
 

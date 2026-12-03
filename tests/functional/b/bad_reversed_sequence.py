@@ -1,6 +1,6 @@
 """ Checks that reversed() receive proper argument """
 # pylint: disable=missing-docstring
-# pylint: disable=too-few-public-methods,use-yield-from
+# pylint: disable=too-few-public-methods
 from collections import deque, OrderedDict
 from enum import IntEnum
 

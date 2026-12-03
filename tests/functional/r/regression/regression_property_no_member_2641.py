@@ -34,7 +34,7 @@ class Wife(Person):
         self.tel = tel
 
 
-MS = Myself("Matheus Saraiva", 36, "988070350")
-WI = Wife("Joice Saraiva", 34, "999923554")
+ms = Myself("Matheus Saraiva", 36, "988070350")
+wi = Wife("Joice Saraiva", 34, "999923554")
 
-print(WI.name)
+print(wi.name)

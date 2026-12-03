@@ -48,7 +48,6 @@ MODULES_NAMES = [m[1] for m in MODULES_TO_CHECK]
 @pytest.mark.parametrize(
     ("test_module_location", "test_module_name"), MODULES_TO_CHECK, ids=MODULES_NAMES
 )
-@pytest.mark.filterwarnings("ignore::pytest.PytestUnraisableExceptionWarning")
 def test_primer_stdlib_no_crash(
     test_module_location: str, test_module_name: str, capsys: CaptureFixture
 ) -> None:
@@ -59,8 +58,9 @@ def test_primer_stdlib_no_crash(
         try:
             # We want to test all the code we can
             enables = ["--enable-all-extensions", "--enable=all"]
+            # Duplicate code takes too long and is relatively safe
             # We don't want to lint the test directory which are repetitive
-            disables = ["--ignore=test"]
+            disables = ["--disable=duplicate-code", "--ignore=test"]
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore", category=UserWarning)
                 Run([test_module_name, *enables, *disables])

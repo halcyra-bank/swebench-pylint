@@ -1,4 +1,4 @@
-# pylint: disable=useless-return, condition-evals-to-constant, invalid-name
+# pylint: disable=useless-return, condition-evals-to-constant
 """check assignment to function call where the function doesn't return
 
     'E1111': ('Assigning to function call which doesn\'t return',
@@ -33,7 +33,6 @@ A = func_implicit_return_none()  # [assignment-from-none]
 
 lst = [3, 2]
 A = lst.sort()  # [assignment-from-no-return]
-B = lst.reverse()  # [assignment-from-no-return]
 my_dict = {3: 2}
 B = my_dict.update({2: 1})  # [assignment-from-no-return]
 my_set = set()

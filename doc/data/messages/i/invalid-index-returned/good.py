@@ -1,4 +1,4 @@
-class CustomIndex:
+class GoodIndex:
     """__index__ returns <type 'int'>"""
 
     def __index__(self):

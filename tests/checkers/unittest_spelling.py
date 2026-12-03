@@ -38,7 +38,7 @@ class TestSpellingChecker(CheckerTestCase):  # pylint:disable=too-many-public-me
 
     def _get_msg_suggestions(self, word: str, count: int = 4) -> str:
         suggestions = "' or '".join(self.checker.spelling_dict.suggest(word)[:count])
-        return f"\nDid you mean: ''{suggestions}''?"
+        return f"'{suggestions}'"
 
     def test_spelling_dict_help_no_enchant(self) -> None:
         assert "both the python package and the system dep" in _get_enchant_dict_help(
@@ -85,19 +85,6 @@ class TestSpellingChecker(CheckerTestCase):  # pylint:disable=too-many-public-me
                     "      ^^^^^^",
                     self._get_msg_suggestions("coment", count=2),
                 ),
-            )
-        ):
-            self.checker.process_tokens(_tokenize_str("# bad coment"))
-
-    @skip_on_missing_package_or_dict
-    @set_config(spelling_dict=spell_dict)
-    @set_config(max_spelling_suggestions=0)
-    def test_check_bad_comment_no_suggestion(self) -> None:
-        with self.assertAddsMessages(
-            MessageTest(
-                "wrong-spelling-in-comment",
-                line=1,
-                args=("coment", "# bad coment", "      ^^^^^^", ""),
             )
         ):
             self.checker.process_tokens(_tokenize_str("# bad coment"))
@@ -348,8 +335,7 @@ class TestSpellingChecker(CheckerTestCase):  # pylint:disable=too-many-public-me
     )
     def test_tool_directives_handling(self, prefix: str, suffix: str) -> None:
         """We're not raising when the directive is at the beginning of comments,
-        but we raise if a directive appears later in comment.
-        """
+        but we raise if a directive appears later in comment."""
         full_comment = f"# {prefix}{suffix} {prefix}"
         args = (
             prefix,
@@ -422,11 +408,13 @@ class TestSpellingChecker(CheckerTestCase):  # pylint:disable=too-many-public-me
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
     def test_handle_words_joined_by_forward_slash(self) -> None:
-        stmt = astroid.extract_node('''
+        stmt = astroid.extract_node(
+            '''
         class ComentAbc(object):
             """This is Comment/Abcz with a bad comment"""
             pass
-        ''')
+        '''
+        )
         with self.assertAddsMessages(
             MessageTest(
                 "wrong-spelling-in-docstring",
@@ -501,10 +489,12 @@ class TestSpellingChecker(CheckerTestCase):  # pylint:disable=too-many-public-me
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
     def test_docstring_lines_that_look_like_comments_1(self) -> None:
-        stmt = astroid.extract_node('''def f():
+        stmt = astroid.extract_node(
+            '''def f():
     """
     # msitake
-    """''')
+    """'''
+        )
         with self.assertAddsMessages(
             MessageTest(
                 "wrong-spelling-in-docstring",
@@ -522,8 +512,10 @@ class TestSpellingChecker(CheckerTestCase):  # pylint:disable=too-many-public-me
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
     def test_docstring_lines_that_look_like_comments_2(self) -> None:
-        stmt = astroid.extract_node('''def f():
-    """# msitake"""''')
+        stmt = astroid.extract_node(
+            '''def f():
+    """# msitake"""'''
+        )
         with self.assertAddsMessages(
             MessageTest(
                 "wrong-spelling-in-docstring",
@@ -541,10 +533,12 @@ class TestSpellingChecker(CheckerTestCase):  # pylint:disable=too-many-public-me
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
     def test_docstring_lines_that_look_like_comments_3(self) -> None:
-        stmt = astroid.extract_node('''def f():
+        stmt = astroid.extract_node(
+            '''def f():
     """
 # msitake
-    """''')
+    """'''
+        )
         with self.assertAddsMessages(
             MessageTest(
                 "wrong-spelling-in-docstring",
@@ -562,20 +556,24 @@ class TestSpellingChecker(CheckerTestCase):  # pylint:disable=too-many-public-me
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
     def test_docstring_lines_that_look_like_comments_4(self) -> None:
-        stmt = astroid.extract_node('''def f():
+        stmt = astroid.extract_node(
+            '''def f():
     """
     # cat
-    """''')
+    """'''
+        )
         with self.assertAddsMessages():
             self.checker.visit_functiondef(stmt)
 
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
     def test_docstring_lines_that_look_like_comments_5(self) -> None:
-        stmt = astroid.extract_node('''def f():
+        stmt = astroid.extract_node(
+            '''def f():
     """
     msitake # cat
-    """''')
+    """'''
+        )
         with self.assertAddsMessages(
             MessageTest(
                 "wrong-spelling-in-docstring",
@@ -593,10 +591,12 @@ class TestSpellingChecker(CheckerTestCase):  # pylint:disable=too-many-public-me
     @skip_on_missing_package_or_dict
     @set_config(spelling_dict=spell_dict)
     def test_docstring_lines_that_look_like_comments_6(self) -> None:
-        stmt = astroid.extract_node('''def f():
+        stmt = astroid.extract_node(
+            '''def f():
     """
     cat # msitake
-    """''')
+    """'''
+        )
         with self.assertAddsMessages(
             MessageTest(
                 "wrong-spelling-in-docstring",

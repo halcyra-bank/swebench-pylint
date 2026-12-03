@@ -1,4 +1,3 @@
 [testoptions]
-# The test lints a deep recursion, and whether PyPy hits its recursion limit
-# depends on how deep the stack already is: it fails at random under xdist.
+min_pyver=3.9
 except_implementations=PyPy

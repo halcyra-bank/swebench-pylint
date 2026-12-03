@@ -1,14 +1,14 @@
 # pylint: disable=missing-docstring,too-few-public-methods,wrong-import-position,use-dict-literal
 # pylint: disable=wrong-import-order, undefined-variable
 
-revision = None
+REVISION = None
 
-revision() # [not-callable]
+REVISION() # [not-callable]
 
 def correct():
     return 1
 
-revision = correct()
+REVISION = correct()
 
 class Correct:
     """callable object"""
@@ -21,15 +21,15 @@ class MetaCorrect:
 INSTANCE = Correct()
 CALLABLE_INSTANCE = MetaCorrect()
 CORRECT = CALLABLE_INSTANCE()
-incorrect = INSTANCE() # [not-callable]
+INCORRECT = INSTANCE() # [not-callable]
 LIST = []
-incorrect = LIST() # [not-callable]
+INCORRECT = LIST() # [not-callable]
 DICT = {}
-incorrect = DICT() # [not-callable]
+INCORRECT = DICT() # [not-callable]
 TUPLE = ()
-incorrect = TUPLE() # [not-callable]
+INCORRECT = TUPLE() # [not-callable]
 INT = 1
-incorrect = INT() # [not-callable]
+INCORRECT = INT() # [not-callable]
 
 # Test calling properties. Pylint can detect when using only the
 # getter, but it doesn't infer properly when having a getter
@@ -141,7 +141,7 @@ CLASS_WITH_PROP = ClassWithProperty().value()  # [not-callable]
 import typing
 
 Named = typing.NamedTuple("Named", [("foo", int), ("bar", int)])
-NAMED = Named(1, 2)
+named = Named(1, 2)
 
 
 # NamedTuple is callable, even if it aliased to an attribute
@@ -211,8 +211,8 @@ class Klass:
             self._x = lambda: None
         return self._x
 
-MY_OBJECT = Klass()
-MY_OBJECT.myproperty()
+myobject = Klass()
+myobject.myproperty()
 
 class Klass2:
     @property
@@ -222,16 +222,16 @@ class Klass2:
 
         return 'abcd'
 
-OBJ_2 = Klass2()
-OBJ_2.something()
+obj2 = Klass2()
+obj2.something()
 
 
 # Regression test for https://github.com/pylint-dev/pylint/issues/7109
 instance_or_cls = MyClass  # pylint:disable=invalid-name
 instance_or_cls = MyClass()
 if not isinstance(instance_or_cls, MyClass):
-    NEW = MyClass.__new__(instance_or_cls)
-    NEW()
+    new = MyClass.__new__(instance_or_cls)
+    new()
 
 
 # Regression test for https://github.com/pylint-dev/pylint/issues/5113.
@@ -243,26 +243,3 @@ ATTRIBUTES = {
 
 for key, (name, validate) in ATTRIBUTES.items():
     name = validate(1)
-
-
-# Regression test for https://github.com/pylint-dev/pylint/issues/7500
-import types
-
-FUNCTION_CODE = compile("pass", "<string>", "exec")
-types.FunctionType(FUNCTION_CODE, {})()
-types.LambdaType(FUNCTION_CODE, {})()
-
-
-# Regression test for https://github.com/pylint-dev/pylint/issues/10422:
-# an attribute name built with an f-string is as unknown as one built with %.
-class MethodByName:
-    meth_name = fields.Char(default="test")
-
-    def _call_test(self):
-        pass
-
-    def call_provider(self):
-        method = getattr(self, f"_call_{self.meth_name}", None)
-        method()
-        method = getattr(self, "_call_%s" % self.meth_name, None)  # pylint: disable=consider-using-f-string
-        method()

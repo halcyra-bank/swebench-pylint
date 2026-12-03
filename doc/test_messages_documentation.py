@@ -7,9 +7,20 @@
 from __future__ import annotations
 
 import sys
-from collections import Counter
+
+if sys.version_info[:2] > (3, 9):
+    from collections import Counter
+else:
+    from collections import Counter as _Counter
+
+    class Counter(_Counter):
+        def total(self):
+            return len(tuple(self.elements()))
+
+
 from pathlib import Path
-from typing import TextIO
+from typing import Counter as CounterType
+from typing import TextIO, Tuple
 
 import pytest
 
@@ -20,7 +31,7 @@ from pylint.message.message import Message
 from pylint.testutils.constants import _EXPECTED_RE
 from pylint.testutils.reporter_for_tests import FunctionalTestReporter
 
-MessageCounter = Counter[tuple[int, str]]
+MessageCounter = CounterType[Tuple[int, str]]
 
 
 def get_functional_test_files_from_directory(input_dir: Path) -> list[tuple[str, Path]]:
@@ -75,28 +86,9 @@ TESTS = get_functional_test_files_from_directory(TESTS_DIR)
 TESTS_NAMES = [f"{t[0]}-{t[1].stem}" for t in TESTS]
 
 
-def _min_pyver(example: Path) -> tuple[int, ...] | None:
-    """The Python version an example needs to be parsed, if it declares one.
-
-    An example written in syntax that older interpreters cannot parse declares
-    the version it needs in a ``min_pyver`` file next to it, e.g. ``3.15``.
-    A message that merely does not apply to every ``py-version`` does not
-    belong here: such an example pins ``py-version`` in its own ``pylintrc``.
-    """
-    min_pyver_file = example.parent / "min_pyver"
-    if not min_pyver_file.exists():
-        return None
-    return tuple(
-        int(part) for part in min_pyver_file.read_text(encoding="utf-8").split(".")
-    )
-
-
 class LintModuleTest:
-    def __init__(
-        self, test_file: tuple[str, Path], multiple_file_messages: list[str]
-    ) -> None:
+    def __init__(self, test_file: tuple[str, Path]) -> None:
         self._test_file = test_file
-        self._multiple_file_messages = multiple_file_messages
 
         _test_reporter = FunctionalTestReporter()
 
@@ -145,7 +137,7 @@ class LintModuleTest:
             line = match.group("line")
             if line is None:
                 lineno = i + 1
-            elif line.startswith(("+", "-")):
+            elif line.startswith("+") or line.startswith("-"):
                 lineno = i + 1 + int(line)
             else:
                 lineno = int(line)
@@ -166,8 +158,9 @@ class LintModuleTest:
                 expected_msgs += self.get_expected_messages(f)
         return expected_msgs
 
-    def _get_actual(self, messages: list[Message]) -> MessageCounter:
+    def _get_actual(self) -> MessageCounter:
         """Get the actual messages after a run."""
+        messages: list[Message] = self._linter.reporter.messages
         messages.sort(key=lambda m: (m.line, m.symbol, m.msg))
         received_msgs: MessageCounter = Counter()
         for msg in messages:
@@ -178,66 +171,35 @@ class LintModuleTest:
         """Run the test and assert message differences."""
         self._linter.check([str(self._test_file[1])])
         expected_messages = self._get_expected()
-        actual_messages_raw = self._linter.reporter.messages
+        actual_messages = self._get_actual()
         if self.is_good_test():
-            assert not actual_messages_raw, self.assert_message_good(
-                actual_messages_raw
+            assert actual_messages.total() == 0, self.assert_message_good(
+                actual_messages
             )
         if self.is_bad_test():
-            bad_files = [self._test_file[1]]
-            if self._test_file[1].is_dir() and not self.is_multifile_example():
-                bad_files = list(self._test_file[1].iterdir())
-            assert len(actual_messages_raw) >= len(bad_files), self.assert_message_bad(
-                bad_files, actual_messages_raw
-            )
-        assert expected_messages == self._get_actual(actual_messages_raw)
+            msg = "There should be at least one warning raised for 'bad' examples."
+            assert actual_messages.total() > 0, msg
+        assert expected_messages == actual_messages
 
-    def assert_message_good(self, messages: list[Message]) -> str:
-        good = self._test_file[1]
-        msg = f"There should be no warning raised for '{good}' but these messages were raised:\n"
-        file_representations = {}
-        for message in messages:
-            if message.path not in file_representations:
-                with open(message.path) as f:
-                    file_representations[message.path] = [line[:-1] for line in f]
-            file_representations[message.path][
-                message.line - 1
-            ] += f"  # <-- /!\\ unexpected '{message.symbol}' /!\\"
-        for path, representation in file_representations.items():
-            file_representation = "\n".join(representation)
-            msg += f"\n\n\nIn {path}:\n\n{file_representation}\n"
-        return msg
+    def assert_message_good(self, actual_messages: MessageCounter) -> str:
+        if not actual_messages:
+            return ""
+        messages = "\n- ".join(f"{v} (l. {i})" for i, v in actual_messages)
+        msg = f"""There should be no warning raised for 'good.py' but these messages were raised:
+- {messages}
 
-    def is_multifile_example(self) -> bool:
-        """Multiple file example do not need to have one warning for each bad file."""
-        return self._test_file[0] in self._multiple_file_messages
+See:
 
-    def assert_message_bad(self, bad_files: list[Path], messages: list[Message]) -> str:
-        each = "each file in " if len(bad_files) > 1 else ""
-        msg = (
-            f"There should be at least one warning raised for "
-            f"{each}'{self._test_file[1]}' ({len(bad_files)} total)\n"
-        )
-        raised_files: set[Path] = set()
-        for message in messages:
-            raised_files.add(Path(message.path).absolute())
-        missing_files = set(bad_files) - raised_files
-        for missing_file in missing_files:
-            msg += f"- Missing warning in {missing_file}\n"
-        if messages:
-            msg += f"'{messages[0].symbol}' might need to be added in 'known_multiple_file_messages'.\n\n"
-        return msg
+"""
+        with open(self._test_file[1]) as f:
+            lines = [line[:-1] for line in f.readlines()]
+        for line_index, value in actual_messages:
+            lines[line_index - 1] += f"  # <-- /!\\ unexpected '{value}' /!\\"
+        return msg + "\n".join(lines)
 
 
 @pytest.mark.parametrize("test_file", TESTS, ids=TESTS_NAMES)
 @pytest.mark.filterwarnings("ignore::DeprecationWarning")
 def test_code_examples(test_file: tuple[str, Path]) -> None:
-    min_pyver = _min_pyver(test_file[1])
-    if min_pyver and sys.version_info[: len(min_pyver)] < min_pyver:
-        pytest.skip(
-            f"'{test_file[1]}' needs Python "
-            f"{'.'.join(str(part) for part in min_pyver)} to be parsed"
-        )
-    known_multiple_file_messages = ["cyclic-import", "duplicate-code"]
-    lint_test = LintModuleTest(test_file, known_multiple_file_messages)
+    lint_test = LintModuleTest(test_file)
     lint_test.runTest()

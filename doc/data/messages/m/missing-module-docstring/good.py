@@ -1,5 +1,4 @@
-"""Module providing a function printing python version."""
-
+"""Module providingFunction printing python version."""
 import sys
 
 

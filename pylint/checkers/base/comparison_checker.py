@@ -4,8 +4,6 @@
 
 """Comparison checker from the basic checker."""
 
-import math
-
 import astroid
 from astroid import nodes
 
@@ -22,19 +20,6 @@ TYPE_QNAME = "builtins.type"
 def _is_one_arg_pos_call(call: nodes.NodeNG) -> bool:
     """Is this a call with exactly 1 positional argument ?"""
     return isinstance(call, nodes.Call) and len(call.args) == 1 and not call.keywords
-
-
-def _same_attribute_chain(left: nodes.Attribute, right: nodes.Attribute) -> bool:
-    if left.attrname != right.attrname:
-        return False
-
-    match left.expr, right.expr:
-        case nodes.Name(name=left_name), nodes.Name(name=right_name):
-            return bool(left_name == right_name)
-        case nodes.Attribute() as left_attribute, nodes.Attribute() as right_attribute:
-            return _same_attribute_chain(left_attribute, right_attribute)
-        case _:
-            return False
 
 
 class ComparisonChecker(_BasicChecker):
@@ -75,7 +60,7 @@ class ComparisonChecker(_BasicChecker):
             "Used when something is compared against itself.",
         ),
         "R0133": (
-            'Comparison between constants: "%s %s %s" has a constant value',
+            "Comparison between constants: '%s %s %s' has a constant value",
             "comparison-of-constants",
             "When two literals are compared with each other the result is a constant. "
             "Using the constant directly is both easier to read and more performant. "
@@ -92,7 +77,7 @@ class ComparisonChecker(_BasicChecker):
             "Comparison %s should be %s",
             "nan-comparison",
             "Used when an expression is compared to NaN "
-            "values like math.nan, numpy.nan or float('nan').",
+            "values like numpy.NaN and float('nan').",
         ),
     }
 
@@ -104,6 +89,7 @@ class ComparisonChecker(_BasicChecker):
         checking_for_absence: bool = False,
     ) -> None:
         """Check if == or != is being used to compare a singleton value."""
+
         if utils.is_singleton_const(left_value):
             singleton, other_value = left_value.value, right_value
         elif utils.is_singleton_const(right_value):
@@ -159,65 +145,25 @@ class ComparisonChecker(_BasicChecker):
         checking_for_absence: bool = False,
     ) -> None:
         def _is_float_nan(node: nodes.NodeNG) -> bool:
-            # ``float('nan')`` infers to an *instance* of float, which carries no
-            # value to inspect, so this branch has to stay shape-based.
             try:
-                match node:
-                    case nodes.Call(args=[nodes.Const(value=str() as value)]) if (
-                        value.lower() == "nan"
+                if isinstance(node, nodes.Call) and len(node.args) == 1:
+                    if (
+                        node.args[0].value.lower() == "nan"
+                        and node.inferred()[0].pytype() == "builtins.float"
                     ):
-                        return node.inferred()[0].pytype() == "builtins.float"  # type: ignore[no-any-return]
+                        return True
                 return False
-            except (AttributeError, astroid.InferenceError):
+            except AttributeError:
                 return False
-
-        def _is_decimal_nan(node: nodes.NodeNG) -> bool:
-            # ``decimal`` NaNs compare just like float ones, but ``Decimal('nan')``
-            # is not inferable without the call being evaluated, hence the
-            # shape-based match on the callee name.
-            match node:
-                case nodes.Call(
-                    func=nodes.Name(name="Decimal")
-                    | nodes.Attribute(attrname="Decimal"),
-                    args=[nodes.Const(value=str() as value)],
-                ):
-                    return value.lower() == "nan"
-            return False
-
-        def _is_inferred_nan(node: nodes.NodeNG) -> bool:
-            """Whether ``node`` infers to a NaN constant, e.g. ``math.nan``.
-
-            Only names and attributes are inferred: those are the shapes a NaN
-            constant can hide behind, and inferring every operand of every
-            comparison would be needlessly expensive.
-            """
-            if not isinstance(node, (nodes.Name, nodes.Attribute)):
-                return False
-            # ``math.inf`` also infers to a float constant, so the value itself
-            # has to be checked with ``isnan`` and not merely be 'special'.
-            match utils.safe_infer(node):
-                case nodes.Const(value=float() as value):
-                    return math.isnan(value)
-            return False
 
         def _is_numpy_nan(node: nodes.NodeNG) -> bool:
-            # Purely syntactic on purpose: numpy need not be installed for the
-            # analysed code to be checked, in which case ``np.nan`` is
-            # uninferable. ``NaN``/``NAN`` were removed in numpy 2.0.
-            match node:
-                case nodes.Attribute(
-                    attrname="nan" | "NaN" | "NAN", expr=nodes.Name(name=name)
-                ):
-                    return name in {"numpy", "np"}
+            if isinstance(node, nodes.Attribute) and node.attrname == "NaN":
+                if isinstance(node.expr, nodes.Name):
+                    return node.expr.name in {"numpy", "nmp", "np"}
             return False
 
         def _is_nan(node: nodes.NodeNG) -> bool:
-            return (
-                _is_numpy_nan(node)
-                or _is_inferred_nan(node)
-                or _is_float_nan(node)
-                or _is_decimal_nan(node)
-            )
+            return _is_float_nan(node) or _is_numpy_nan(node)
 
         nan_left = _is_nan(left_value)
         if not nan_left and not _is_nan(right_value):
@@ -240,44 +186,36 @@ class ComparisonChecker(_BasicChecker):
         self, literal: nodes.NodeNG, node: nodes.Compare
     ) -> None:
         """Check if we compare to a literal, which is usually what we do not want to do."""
-        match literal:
-            case nodes.Const(value=bool() | None):
+        is_other_literal = isinstance(literal, (nodes.List, nodes.Dict, nodes.Set))
+        is_const = False
+        if isinstance(literal, nodes.Const):
+            if isinstance(literal.value, bool) or literal.value is None:
                 # Not interested in these values.
                 return
-            case nodes.Const(value=bytes() | str() | int() | float()):
-                pass
-            case nodes.List() | nodes.Dict() | nodes.Set():
-                # Inline list, dict and set nodes
-                pass
-            case _:
-                return
+            is_const = isinstance(literal.value, (bytes, str, int, float))
 
-        incorrect_node_str = node.as_string()
-        if "is not" in incorrect_node_str:
-            equal_or_not_equal = "!="
-            is_or_is_not = "is not"
-        else:
-            equal_or_not_equal = "=="
-            is_or_is_not = "is"
-        # Rebuild the suggestion from the operands and operator instead of a
-        # blind ``str.replace``, which corrupts identifiers that contain ``is``
-        # (e.g. ``axis is 5`` produced ``ax== == 5``). ``visit_compare`` only
-        # reaches this method for single-operator comparisons.
-        fixed_node_str = (
-            f"{node.left.as_string()} {equal_or_not_equal} "
-            f"{node.ops[0][1].as_string()}"
-        )
-        self.add_message(
-            "literal-comparison",
-            args=(
-                incorrect_node_str,
-                equal_or_not_equal,
-                is_or_is_not,
-                fixed_node_str,
-            ),
-            node=node,
-            confidence=HIGH,
-        )
+        if is_const or is_other_literal:
+            incorrect_node_str = node.as_string()
+            if "is not" in incorrect_node_str:
+                equal_or_not_equal = "!="
+                is_or_is_not = "is not"
+            else:
+                equal_or_not_equal = "=="
+                is_or_is_not = "is"
+            fixed_node_str = incorrect_node_str.replace(
+                is_or_is_not, equal_or_not_equal
+            )
+            self.add_message(
+                "literal-comparison",
+                args=(
+                    incorrect_node_str,
+                    equal_or_not_equal,
+                    is_or_is_not,
+                    fixed_node_str,
+                ),
+                node=node,
+                confidence=HIGH,
+            )
 
     def _check_logical_tautology(self, node: nodes.Compare) -> None:
         """Check if identifier is compared against itself.
@@ -301,13 +239,6 @@ class ComparisonChecker(_BasicChecker):
         ):
             left_operand = left_operand.name
             right_operand = right_operand.name
-        elif (
-            isinstance(left_operand, nodes.Attribute)
-            and isinstance(right_operand, nodes.Attribute)
-            and _same_attribute_chain(left_operand, right_operand)
-        ):
-            left_operand = left_operand.as_string()
-            right_operand = right_operand.as_string()
 
         if left_operand == right_operand:
             suggestion = f"{left_operand} {operator} {right_operand}"
@@ -327,7 +258,7 @@ class ComparisonChecker(_BasicChecker):
         self.add_message(
             "comparison-of-constants",
             node=node,
-            args=(left_operand.as_string(), operator, right_operand.as_string()),
+            args=(left_operand.value, operator, right_operand.value),
             confidence=HIGH,
         )
 
@@ -336,28 +267,19 @@ class ComparisonChecker(_BasicChecker):
         if operator not in COMPARISON_OPERATORS:
             return
 
+        bare_callables = (nodes.FunctionDef, astroid.BoundMethod)
         left_operand, right_operand = node.left, node.ops[0][1]
         # this message should be emitted only when there is comparison of bare callable
         # with non bare callable.
         number_of_bare_callables = 0
         for operand in left_operand, right_operand:
             inferred = utils.safe_infer(operand)
-            # An unbound method on its own is not a bare callable here, but a
-            # bound method proxies the function it was built from, so unwrap it.
-            # This matters because a lambda assigned as a class attribute also
-            # infers to a ``BoundMethod``, and a ``Lambda`` has no
-            # ``decoratornames()`` and its ``body`` is a single expression
-            # instead of a list of statements.
-            while isinstance(inferred, astroid.BoundMethod):
-                inferred = inferred._proxied
-                if isinstance(inferred, astroid.UnboundMethod):
-                    inferred = inferred._proxied
-            if not isinstance(inferred, nodes.FunctionDef):
-                continue
             # Ignore callables that raise, as well as typing constants
             # implemented as functions (that raise via their decorator)
-            if "typing._SpecialForm" not in inferred.decoratornames() and not any(
-                isinstance(x, nodes.Raise) for x in inferred.body
+            if (
+                isinstance(inferred, bare_callables)
+                and "typing._SpecialForm" not in inferred.decoratornames()
+                and not any(isinstance(x, nodes.Raise) for x in inferred.body)
             ):
                 number_of_bare_callables += 1
         if number_of_bare_callables == 1:
@@ -402,13 +324,14 @@ class ComparisonChecker(_BasicChecker):
         if operator in TYPECHECK_COMPARISON_OPERATORS:
             left = node.left
             if _is_one_arg_pos_call(left):
-                self._check_type_x_is_y(node=node, left=left, right=right)
-            elif isinstance(left, nodes.Name) and _is_one_arg_pos_call(right):
-                # transforming Y == type(x) case to type(x) == Y
-                self._check_type_x_is_y(node=node, left=right, right=left)
+                self._check_type_x_is_y(node, left, operator, right)
 
     def _check_type_x_is_y(
-        self, node: nodes.Compare, left: nodes.NodeNG, right: nodes.NodeNG
+        self,
+        node: nodes.Compare,
+        left: nodes.NodeNG,
+        operator: str,
+        right: nodes.NodeNG,
     ) -> None:
         """Check for expressions like type(x) == Y."""
         left_func = utils.safe_infer(left.func)
@@ -417,7 +340,7 @@ class ComparisonChecker(_BasicChecker):
         ):
             return
 
-        if _is_one_arg_pos_call(right):
+        if operator in {"is", "is not"} and _is_one_arg_pos_call(right):
             right_func = utils.safe_infer(right.func)
             if (
                 isinstance(right_func, nodes.ClassDef)

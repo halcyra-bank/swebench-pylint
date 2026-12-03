@@ -62,9 +62,9 @@ function_default_arg(1, 4, coin="hello")  # [unexpected-keyword-arg]
 function_default_arg(1, one=5)  # [redundant-keyword-arg]
 
 # Remaining tests are for coverage of correct names in messages.
-my_lambda = lambda arg: 1
+LAMBDA = lambda arg: 1
 
-my_lambda()  # [no-value-for-parameter]
+LAMBDA()  # [no-value-for-parameter]
 
 def method_tests():
     """Method invocations."""
@@ -260,7 +260,7 @@ def func(one, two, three):
     return one + two + three
 
 
-call = lambda *args: func(*args)
+CALL = lambda *args: func(*args)
 
 
 # Ensure `too-many-function-args` is not emitted when a function call is assigned
@@ -320,37 +320,3 @@ name3(43)
 name4(1, param2=False)
 name5()
 name6(param1=43)
-
-
-# https://github.com/pylint-dev/pylint/issues/9036
-# No value for argument 'string' in staticmethod call (no-value-for-parameter)
-class Foo:
-    @staticmethod
-    def func(string):
-        return string
-
-    func(42)
-    a = func(42)
-
-isinstance(1) # [no-value-for-parameter]
-
-
-# Check if respecting Python's actual runtime MRO when using metaclasses
-class Meta(type):
-    """Metaclass with a __call__ method that takes more arguments than the class it creates."""
-    def __call__(cls, a: int, b: int, c: int) -> "MyClass":
-        """Calls the class __call__ with the first argument."""
-        return super().__call__(a)
-
-
-class MyClass(metaclass=Meta): # pylint: disable=too-few-public-methods
-    """Class with a __init__ method that takes fewer arguments than the metaclass __call__."""
-    def __init__(self, a: str) -> None:
-        """Initializes the class."""
-        self.a = a
-        self.b = None
-
-
-MyClass(1, 2, 3, 4) # [too-many-function-args]
-MyClass(1, 2) # [no-value-for-parameter]
-MyClass(1, 2, 3)

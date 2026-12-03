@@ -11,8 +11,7 @@ import re
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable, Optional, Tuple, Union
 
 import astroid
 from astroid import nodes
@@ -23,9 +22,9 @@ if TYPE_CHECKING:
 
     _CallbackT = Callable[
         [nodes.NodeNG],
-        tuple[ClassDiagram] | tuple[PackageDiagram, ClassDiagram] | None,
+        Union[Tuple[ClassDiagram], Tuple[PackageDiagram, ClassDiagram], None],
     ]
-    _CallbackTupleT = tuple[_CallbackT | None, _CallbackT | None]
+    _CallbackTupleT = Tuple[Optional[_CallbackT], Optional[_CallbackT]]
 
 
 RCFILE = ".pyreverserc"
@@ -47,7 +46,9 @@ def get_default_options() -> list[str]:
 
 def insert_default_options() -> None:
     """Insert default options to sys.argv."""
-    for arg in reversed(get_default_options()):
+    options = get_default_options()
+    options.reverse()
+    for arg in options:
         sys.argv.insert(1, arg)
 
 
@@ -193,22 +194,14 @@ def get_annotation(
         default = ""
 
     label = get_annotation_label(ann)
-
-    if (
-        ann
-        and getattr(default, "value", "value") is None
-        and not label.startswith("Optional")
-        and not (
-            isinstance(ann, nodes.BinOp)
-            and any(
-                isinstance(child, nodes.Const) and child.value is None
-                for child in ann.get_children()
-            )
+    if ann:
+        label = (
+            rf"Optional[{label}]"
+            if getattr(default, "value", "value") is None
+            and not label.startswith("Optional")
+            else label
         )
-    ):
-        label = rf"Optional[{label}]"
-
-    if label and ann:
+    if label:
         ann.name = label
     return ann
 
@@ -217,6 +210,7 @@ def infer_node(node: nodes.AssignAttr | nodes.AssignName) -> set[InferenceResult
     """Return a set containing the node annotation if it exists
     otherwise return a set of the inferred types using the NodeNG.infer method.
     """
+
     ann = get_annotation(node)
     try:
         if ann:

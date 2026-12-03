@@ -13,7 +13,8 @@ from git.repo import Repo
 
 from pylint.lint import Run
 from pylint.message import Message
-from pylint.reporters.json_reporter import JSON2Reporter, JSONMessage
+from pylint.reporters import JSONReporter
+from pylint.reporters.json_reporter import OldJsonExport
 from pylint.testutils._primer.package_to_lint import PackageToLint
 from pylint.testutils._primer.primer_command import (
     PackageData,
@@ -42,7 +43,7 @@ class RunCommand(PrimerCommand):
             local_commit = Repo(data.clone_directory).head.object.hexsha
             packages[package] = PackageData(commit=local_commit, messages=messages)
         path = self.primer_directory / (
-            f"output_{'.'.join(str(i) for i in sys.version_info[:2])}_{self.config.type}"
+            f"output_{'.'.join(str(i) for i in sys.version_info[:3])}_{self.config.type}"
             + (f"_batch{self.config.batchIdx}.txt" if self.config.batches else "")
         )
         print(f"Writing result in {path}")
@@ -57,12 +58,12 @@ class RunCommand(PrimerCommand):
 
     @staticmethod
     def _filter_fatal_errors(
-        messages: list[JSONMessage],
+        messages: list[OldJsonExport],
     ) -> list[Message]:
         """Separate fatal errors so we can report them independently."""
         fatal_msgs: list[Message] = []
         for raw_message in messages:
-            message = JSON2Reporter.deserialize(raw_message)
+            message = JSONReporter.deserialize(raw_message)
             if message.category == "fatal":
                 if GITHUB_CRASH_TEMPLATE_LOCATION in message.msg:
                     # Remove the crash template location if we're running on GitHub.
@@ -73,11 +74,11 @@ class RunCommand(PrimerCommand):
 
     @staticmethod
     def _print_msgs(msgs: list[Message]) -> str:
-        return "\n".join(f"- {JSON2Reporter.serialize(m)}" for m in msgs)
+        return "\n".join(f"- {JSONReporter.serialize(m)}" for m in msgs)
 
     def _lint_package(
         self, package_name: str, data: PackageToLint
-    ) -> tuple[list[JSONMessage], list[Message]]:
+    ) -> tuple[list[OldJsonExport], list[Message]]:
         # We want to test all the code we can
         enables = ["--enable-all-extensions", "--enable=all"]
         # Duplicate code takes too long and is relatively safe
@@ -86,7 +87,7 @@ class RunCommand(PrimerCommand):
         additional = ["--clear-cache-post-run=y"]
         arguments = data.pylint_args + enables + disables + additional
         output = StringIO()
-        reporter = JSON2Reporter(output)
+        reporter = JSONReporter(output)
         print(f"Running 'pylint {', '.join(arguments)}'")
         pylint_exit_code = -1
         try:
@@ -94,7 +95,7 @@ class RunCommand(PrimerCommand):
         except SystemExit as e:
             pylint_exit_code = int(e.code)  # type: ignore[arg-type]
         readable_messages: str = output.getvalue()
-        messages: list[JSONMessage] = json.loads(readable_messages)["messages"]
+        messages: list[OldJsonExport] = json.loads(readable_messages)
         fatal_msgs: list[Message] = []
         if pylint_exit_code % 2 == 0:
             print(f"Successfully primed {package_name}.")

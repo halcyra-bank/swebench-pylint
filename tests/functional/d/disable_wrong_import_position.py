@@ -1,11 +1,7 @@
-"""Test wrong-import-position pragma on non-import statement."""
+"""Checks that disabling 'wrong-import-position' on a statement prevents it from
+invalidating subsequent imports."""
 # pylint: disable=unused-import
 
-import os
+CONSTANT = True  # pylint: disable=wrong-import-position
+
 import sys
-
-CONSTANT_A = False  # pylint: disable=wrong-import-position
-import time
-
-CONSTANT_B = True
-import logging  # [wrong-import-position]

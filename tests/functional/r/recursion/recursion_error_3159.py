@@ -13,7 +13,8 @@ class AnyCommand(Command):
     def finalize_options(self):
         pass
 
-    def run(self):
+    @staticmethod
+    def run():
         print("Do anything")
 
 

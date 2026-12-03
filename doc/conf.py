@@ -8,6 +8,9 @@ import os
 import sys
 from datetime import datetime
 
+from pylint import __version__
+from pylint.__pkginfo__ import numversion
+
 # Pylint documentation build configuration file, created by
 # sphinx-quickstart on Thu Apr  4 20:31:25 2013.
 #
@@ -24,13 +27,6 @@ from datetime import datetime
 # add these directories to sys.path here. If the directory is relative to the
 # documentation root, use 'os.path.abspath' to make it absolute, like shown here.
 sys.path.append(os.path.abspath("exts"))
-sys.path.append(os.path.abspath(".."))
-
-# pylint: disable=wrong-import-position
-from pylint import __version__
-from pylint.__pkginfo__ import numversion
-
-# pylint: enable=wrong-import-position
 
 # -- General configuration -----------------------------------------------------
 
@@ -44,7 +40,6 @@ extensions = [
     "pylint_extensions",
     "pylint_messages",
     "pylint_options",
-    "pyreverse_configuration",
     "sphinx.ext.autosectionlabel",
     "sphinx.ext.intersphinx",
     "sphinx_reredirects",
@@ -95,8 +90,6 @@ redirects: dict[str, str] = {
     "user_guide/output": "usage/output.html",
     "user_guide/pre-commit-integration": "installation/pre-commit-integration.html",
     "user_guide/run": "usage/run.html",
-    "pyreverse": "additional_tools/pyreverse/index.html",
-    "symilar": "additional_tools/symilar/index.html",
 }
 
 
@@ -109,8 +102,8 @@ source_suffix = ".rst"
 # The encoding of source files.
 # source_encoding = 'utf-8-sig'
 
-# The root toctree document.
-root_doc = "index"
+# The master toctree document.
+master_doc = "index"
 
 # General information about the project.
 project = "Pylint"

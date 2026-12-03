@@ -10,10 +10,11 @@ import argparse
 import re
 import sys
 import textwrap
-import tomllib
 import warnings
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, TextIO
+
+import tomlkit
 
 from pylint import utils
 from pylint.config.argument import (
@@ -25,7 +26,6 @@ from pylint.config.argument import (
     _StoreOldNamesArgument,
     _StoreTrueArgument,
 )
-from pylint.config.callback_actions import _CallbackAction
 from pylint.config.exceptions import (
     UnrecognizedArgumentAction,
     _UnrecognizedOptionError,
@@ -34,6 +34,12 @@ from pylint.config.help_formatter import _HelpFormatter
 from pylint.config.utils import _convert_option_to_argument, _parse_rich_type_value
 from pylint.constants import MAIN_CHECKER_NAME
 from pylint.typing import DirectoryNamespaceDict, OptionDict
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    import tomli as tomllib
+
 
 if TYPE_CHECKING:
     from pylint.config.arguments_provider import _ArgumentsProvider
@@ -127,7 +133,7 @@ class _ArgumentsManager:
                 *argument.flags,
                 action=argument.action,
                 default=argument.default,
-                type=argument.type,
+                type=argument.type,  # type: ignore[arg-type] # incorrect typing in typeshed
                 help=argument.help,
                 metavar=argument.metavar,
                 choices=argument.choices,
@@ -138,12 +144,12 @@ class _ArgumentsManager:
                 **argument.kwargs,
                 action=argument.action,
                 default=argument.default,
-                type=argument.type,
+                type=argument.type,  # type: ignore[arg-type] # incorrect typing in typeshed
                 help=argument.help,
                 metavar=argument.metavar,
                 choices=argument.choices,
             )
-            # We add the old name as hidden option to make its default value get loaded when
+            # We add the old name as hidden option to make it's default value gets loaded when
             # argparse initializes all options from the checker
             assert argument.kwargs["old_names"]
             for old_name in argument.kwargs["old_names"]:
@@ -151,7 +157,7 @@ class _ArgumentsManager:
                     f"--{old_name}",
                     action="store",
                     default=argument.default,
-                    type=argument.type,
+                    type=argument.type,  # type: ignore[arg-type] # incorrect typing in typeshed
                     help=argparse.SUPPRESS,
                     metavar=argument.metavar,
                     choices=argument.choices,
@@ -162,7 +168,7 @@ class _ArgumentsManager:
                 **argument.kwargs,
                 action=argument.action,
                 default=argument.default,
-                type=argument.type,
+                type=argument.type,  # type: ignore[arg-type] # incorrect typing in typeshed
                 help=argument.help,
                 metavar=argument.metavar,
                 choices=argument.choices,
@@ -187,7 +193,7 @@ class _ArgumentsManager:
                 *argument.flags,
                 action=argument.action,
                 default=argument.default,
-                type=argument.type,
+                type=argument.type,  # type: ignore[arg-type] # incorrect typing in typeshed
                 help=argument.help,
                 metavar=argument.metavar,
                 choices=argument.choices,
@@ -202,7 +208,6 @@ class _ArgumentsManager:
 
     def _parse_configuration_file(self, arguments: list[str]) -> None:
         """Parse the arguments found in a configuration file into the namespace."""
-        self._reset_callback_actions()
         try:
             self.config, parsed_args = self._arg_parser.parse_known_args(
                 arguments, self.config
@@ -222,19 +227,11 @@ class _ArgumentsManager:
         """Parse the arguments found on the command line into the namespace."""
         arguments = sys.argv[1:] if arguments is None else arguments
 
-        self._reset_callback_actions()
-
         self.config, parsed_args = self._arg_parser.parse_known_args(
             arguments, self.config
         )
 
         return parsed_args
-
-    def _reset_callback_actions(self) -> None:
-        """Start a fresh accumulation scope for callback actions."""
-        for action in self._arg_parser._actions:
-            if isinstance(action, _CallbackAction):
-                action.reset()
 
     def _generate_config(
         self, stream: TextIO | None = None, skipsections: tuple[str, ...] = ()
@@ -285,15 +282,15 @@ class _ArgumentsManager:
             if options:
                 sections.append(group_name)
                 options_by_section[group_name] = options
-        output: TextIO = stream or sys.stdout
+        stream = stream or sys.stdout
         printed = False
         for section in sections:
             if printed:
-                print("\n", file=output)
+                print("\n", file=stream)
             with warnings.catch_warnings():
                 warnings.filterwarnings("ignore", category=DeprecationWarning)
                 utils.format_section(
-                    output, section.upper(), sorted(options_by_section[section])
+                    stream, section.upper(), sorted(options_by_section[section])
                 )
             printed = True
 
@@ -305,8 +302,6 @@ class _ArgumentsManager:
         """Write a configuration file according to the current configuration into
         stdout.
         """
-        import tomlkit  # pylint: disable=import-outside-toplevel
-
         toml_doc = tomlkit.document()
         tool_table = tomlkit.table(is_super_table=True)
         toml_doc.add(tomlkit.key("tool"), tool_table)
@@ -401,7 +396,6 @@ class _ArgumentsManager:
 
     def set_option(self, optname: str, value: Any) -> None:
         """Set an option on the namespace object."""
-        self._reset_callback_actions()
         self.config = self._arg_parser.parse_known_args(
             [f"--{optname.replace('_', '-')}", _parse_rich_type_value(value)],
             self.config,

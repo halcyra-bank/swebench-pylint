@@ -19,15 +19,15 @@ else:
         def some_func(self):
             pass
 
-import six
+import six  # [wrong-import-position]
 
 CONSTANT = True
 
 import datetime  # [wrong-import-position]
 
-var = 0
+VAR = 0
 for i in range(10):
-    var += i
+    VAR += i
 
 import scipy  # [wrong-import-position]
 import astroid  # [wrong-import-position]

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Iterable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Dict, Set, Tuple
 
 import astroid
 from astroid import nodes, util
@@ -22,7 +22,7 @@ from pylint.typing import MessageDefinitionTuple
 if TYPE_CHECKING:
     from pylint.lint import PyLinter
 
-DeprecationDict = dict[tuple[int, int, int], set[str]]
+DeprecationDict = Dict[Tuple[int, int, int], Set[str]]
 
 OPEN_FILES_MODE = ("open", "file")
 OPEN_FILES_FUNCS = (*OPEN_FILES_MODE, "read_text", "write_text")
@@ -33,8 +33,7 @@ OS_ENVIRON = "os._Environ"
 ENV_GETTERS = ("os.getenv",)
 SUBPROCESS_POPEN = "subprocess.Popen"
 SUBPROCESS_RUN = "subprocess.run"
-OPEN_MODULE = {"_io", "pathlib", "pathlib._local"}
-PATHLIB_MODULE = {"pathlib", "pathlib._local"}
+OPEN_MODULE = {"_io", "pathlib"}
 DEBUG_BREAKPOINTS = ("builtins.breakpoint", "sys.breakpointhook", "pdb.set_trace")
 LRU_CACHE = {
     "functools.lru_cache",  # Inferred for @lru_cache
@@ -53,9 +52,6 @@ DEPRECATED_ARGUMENTS: dict[
         "int": ((None, "x"),),
         "bool": ((None, "x"),),
         "float": ((None, "x"),),
-    },
-    (3, 5, 0): {
-        "importlib._bootstrap_external.cache_from_source": ((1, "debug_override"),),
     },
     (3, 8, 0): {
         "asyncio.tasks.sleep": ((None, "loop"),),
@@ -88,38 +84,8 @@ DEPRECATED_ARGUMENTS: dict[
     },
     (3, 9, 0): {"random.Random.shuffle": ((1, "random"),)},
     (3, 12, 0): {
-        "argparse.BooleanOptionalAction": ((3, "type"), (4, "choices"), (7, "metavar")),
         "coroutine.throw": ((1, "value"), (2, "traceback")),
-        "email.utils.localtime": ((1, "isdst"),),
         "shutil.rmtree": ((2, "onerror"),),
-        "sysconfig.is_python_build": ((0, "check_home"),),
-    },
-    (3, 13, 0): {
-        "dis.get_instructions": ((2, "show_caches"),),
-    },
-    (3, 14, 0): {
-        "argparse.ArgumentParser.add_argument_group": ((None, "prefix_chars"),),
-        "threading.RLock": ((0, "x"),),
-    },
-    (3, 15, 0): {
-        # 'hashlib' aliases 'new' to '__hash_new' when OpenSSL is available
-        # and to '__py_new' otherwise. Both are inferred for a call to
-        # 'hashlib.new', so listing both would report it twice.
-        "hashlib.__hash_new": ((None, "string"),),
-        "hashlib.blake2b": ((None, "string"),),
-        "hashlib.blake2s": ((None, "string"),),
-        "hashlib.md5": ((None, "string"),),
-        "hashlib.sha1": ((None, "string"),),
-        "hashlib.sha224": ((None, "string"),),
-        "hashlib.sha256": ((None, "string"),),
-        "hashlib.sha384": ((None, "string"),),
-        "hashlib.sha512": ((None, "string"),),
-        "hashlib.sha3_224": ((None, "string"),),
-        "hashlib.sha3_256": ((None, "string"),),
-        "hashlib.sha3_384": ((None, "string"),),
-        "hashlib.sha3_512": ((None, "string"),),
-        "hashlib.shake_128": ((None, "string"),),
-        "hashlib.shake_256": ((None, "string"),),
     },
 }
 
@@ -131,7 +97,6 @@ DEPRECATED_DECORATORS: DeprecationDict = {
         "abc.abstractproperty",
     },
     (3, 4, 0): {"importlib.util.module_for_loader"},
-    (3, 13, 0): {"typing.no_type_check_decorator"},
 }
 
 
@@ -282,7 +247,7 @@ DEPRECATED_METHODS: dict[int, DeprecationDict] = {
             "cgi.log",
         },
         (3, 11, 0): {
-            "importlib.resources.contents",
+            "locale.getdefaultlocale",
             "locale.resetlocale",
             "re.template",
             "unittest.findTestCases",
@@ -291,50 +256,12 @@ DEPRECATED_METHODS: dict[int, DeprecationDict] = {
             "unittest.TestLoader.loadTestsFromModule",
             "unittest.TestLoader.loadTestsFromTestCase",
             "unittest.TestLoader.getTestCaseNames",
-            "unittest.TestProgram.usageExit",
         },
         (3, 12, 0): {
-            "asyncio.get_child_watcher",
-            "asyncio.set_child_watcher",
-            "asyncio.AbstractEventLoopPolicy.get_child_watcher",
-            "asyncio.AbstractEventLoopPolicy.set_child_watcher",
             "builtins.bool.__invert__",
             "datetime.datetime.utcfromtimestamp",
             "datetime.datetime.utcnow",
-            "pkgutil.find_loader",
-            "pkgutil.get_loader",
-            "pty.master_open",
-            "pty.slave_open",
             "xml.etree.ElementTree.Element.__bool__",
-        },
-        (3, 13, 0): {
-            "ctypes.SetPointerType",
-            "pathlib.PurePath.is_reserved",
-            "platform.java_ver",
-            "pydoc.is_package",
-            "sys._enablelegacywindowsfsencoding",
-            "wave.Wave_read.getmark",
-            "wave.Wave_read.getmarkers",
-            "wave.Wave_read.setmark",
-            "wave.Wave_write.getmark",
-            "wave.Wave_write.getmarkers",
-            "wave.Wave_write.setmark",
-        },
-        (3, 14, 0): {
-            "asyncio.iscoroutinefunction",
-            "asyncio.get_event_loop_policy",
-            "asyncio.set_event_loop_policy",
-            "codecs.open",
-            "symtable.Class.get_methods",
-            "sys._clear_type_cache",
-            "sysconfig.expand_makefile_vars",
-            "tkinter.Variable.trace_variable",
-            "tkinter.Variable.trace_vdelete",
-            "tkinter.Variable.trace_vinfo",
-        },
-        (3, 15, 0): {
-            "http.cookies.BaseCookie.js_output",
-            "http.cookies.Morsel.js_output",
         },
     },
 }
@@ -392,140 +319,15 @@ DEPRECATED_CLASSES: dict[tuple[int, int, int], dict[str, set[str]]] = {
         "typing": {
             "Text",
         },
-        "urllib.parse": {
-            "Quoter",
-        },
         "webbrowser": {
             "MacOSX",
         },
     },
     (3, 12, 0): {
-        "ast": {
-            "Bytes",
-            "Ellipsis",
-            "NameConstant",
-            "Num",
-            "Str",
-        },
-        "asyncio": {
-            "AbstractChildWatcher",
-            "MultiLoopChildWatcher",
-            "FastChildWatcher",
-            "SafeChildWatcher",
-        },
-        "collections.abc": {
-            "ByteString",
-        },
-        "importlib.abc": {
-            "ResourceReader",
-            "Traversable",
-            "TraversableResources",
-        },
         "typing": {
-            "ByteString",
             "Hashable",
             "Sized",
         },
-    },
-    (3, 13, 0): {
-        "glob": {
-            "glob.glob0",
-            "glob.glob1",
-        },
-        "http.server": {
-            "CGIHTTPRequestHandler",
-        },
-    },
-    (3, 14, 0): {
-        "argparse": {
-            "FileType",
-        },
-        "asyncio": {
-            "AbstractEventLoopPolicy",
-            "DefaultEventLoopPolicy",
-            "WindowsSelectorEventLoopPolicy",
-            "WindowsProactorEventLoopPolicy",
-        },
-        "shutil": {
-            "ExecError",
-        },
-        "typing": {
-            "._UnionGenericAlias",
-        },
-    },
-    (3, 15, 0): {
-        # The abstract nodes, instantiating them is deprecated
-        "ast": {
-            "AST",
-            "boolop",
-            "cmpop",
-            "excepthandler",
-            "expr",
-            "expr_context",
-            "mod",
-            "operator",
-            "pattern",
-            "stmt",
-            "type_ignore",
-            "type_param",
-            "unaryop",
-        },
-        "webbrowser": {
-            "MacOSXOSAScript",
-        },
-    },
-}
-
-
-DEPRECATED_ATTRIBUTES: DeprecationDict = {
-    (3, 2, 0): {
-        "configparser.ParsingError.filename",
-    },
-    (3, 12, 0): {
-        "calendar.January",
-        "calendar.February",
-        "sqlite3.version",
-        "sqlite3.version_info",
-        "sys.last_traceback",
-        "sys.last_type",
-        "sys.last_value",
-    },
-    (3, 13, 0): {
-        "dis.HAVE_ARGUMENT",
-        "tarfile.TarFile.tarfile",
-        "traceback.TracebackException.exc_type",
-        "typing.AnyStr",
-    },
-    (3, 14, 0): {
-        "pdb.Pdb.curframe_locals",
-    },
-    (3, 15, 0): {
-        "imaplib.IMAP4.file",
-        # The version attributes of the standard library, use 'sys.version_info'
-        "argparse.__version__",
-        "csv.__version__",
-        "ctypes.__version__",
-        "ctypes.macholib.__version__",
-        "decimal.__version__",
-        "http.server.__version__",
-        "imaplib.__version__",
-        "ipaddress.__version__",
-        "json.__version__",
-        "logging.__date__",
-        "logging.__version__",
-        "optparse.__version__",
-        "platform.__version__",
-        "re.__version__",
-        "socketserver.__version__",
-        "tabnanny.__version__",
-        "tarfile.version",
-        "tkinter.font.__version__",
-        "tkinter.ttk.__version__",
-        "wsgiref.simple_server.__version__",
-        "xml.etree.ElementTree.VERSION",
-        "xml.sax.expatreader.version",
-        "xml.sax.handler.version",
-        "zlib.__version__",
     },
 }
 
@@ -560,38 +362,6 @@ def _check_mode_str(mode: Any) -> bool:
     return True
 
 
-def _infer_mode_arg(mode_arg: nodes.NodeNG) -> tuple[InferenceResult | None, bool]:
-    """Infer the mode argument of an ``open`` call.
-
-    Return the inferred node and whether it comes from a parameter default.
-    A mode that is a parameter of the enclosing function cannot be inferred from
-    the function body alone, but its default value is what the call uses unless
-    the caller overrides it, so fall back on that default before giving up.
-    """
-    inferred = utils.safe_infer(mode_arg)
-    if isinstance(inferred, util.UninferableBase):
-        # safe_infer hands back Uninferable itself when it is the only result.
-        inferred = None
-    if inferred is not None or not isinstance(mode_arg, nodes.Name):
-        return inferred, False
-    _, assignments = mode_arg.lookup(mode_arg.name)
-    if len(assignments) != 1:
-        return None, False
-    (parameter,) = assignments
-    if not isinstance(parameter, nodes.AssignName) or not isinstance(
-        parameter.parent, nodes.Arguments
-    ):
-        return None, False
-    try:
-        default = parameter.parent.default_value(mode_arg.name)
-    except astroid.NoDefault:
-        return None, False
-    inferred = utils.safe_infer(default)
-    if inferred is None or isinstance(inferred, util.UninferableBase):
-        return None, False
-    return inferred, True
-
-
 class StdlibChecker(DeprecatedMixin, BaseChecker):
     name = "stdlib"
 
@@ -600,7 +370,6 @@ class StdlibChecker(DeprecatedMixin, BaseChecker):
         **DeprecatedMixin.DEPRECATED_ARGUMENT_MESSAGE,
         **DeprecatedMixin.DEPRECATED_CLASS_MESSAGE,
         **DeprecatedMixin.DEPRECATED_DECORATOR_MESSAGE,
-        **DeprecatedMixin.DEPRECATED_ATTRIBUTE_MESSAGE,
         "W1501": (
             '"%s" is not a valid mode for open.',
             "bad-open-mode",
@@ -623,8 +392,7 @@ class StdlibChecker(DeprecatedMixin, BaseChecker):
             "The first argument of assertTrue and assertFalse is "
             "a condition. If a constant is passed as parameter, that "
             "condition will be always true. In this case a warning "
-            "should be emitted. The same applies to assertEqual and "
-            "assertNotEqual when both compared values are constants.",
+            "should be emitted.",
         ),
         "W1506": (
             "threading.Thread needs the target function",
@@ -691,7 +459,6 @@ class StdlibChecker(DeprecatedMixin, BaseChecker):
             "It is better to specify an encoding when opening documents. "
             "Using the system default implicitly can create problems on other operating systems. "
             "See https://peps.python.org/pep-0597/",
-            {"maxversion": (3, 15)},
         ),
         "W1515": (
             "Leaving functions creating breakpoints in production code is not recommended",
@@ -722,7 +489,6 @@ class StdlibChecker(DeprecatedMixin, BaseChecker):
         self._deprecated_arguments: dict[str, tuple[tuple[int | None, str], ...]] = {}
         self._deprecated_classes: dict[str, set[str]] = {}
         self._deprecated_decorators: set[str] = set()
-        self._deprecated_attributes: set[str] = set()
 
         for since_vers, func_list in DEPRECATED_METHODS[sys.version_info[0]].items():
             if since_vers <= sys.version_info:
@@ -732,15 +498,10 @@ class StdlibChecker(DeprecatedMixin, BaseChecker):
                 self._deprecated_arguments.update(args_list)
         for since_vers, class_list in DEPRECATED_CLASSES.items():
             if since_vers <= sys.version_info:
-                # A module can be listed for several versions: merge, don't replace
-                for module, classes in class_list.items():
-                    self._deprecated_classes.setdefault(module, set()).update(classes)
+                self._deprecated_classes.update(class_list)
         for since_vers, decorator_list in DEPRECATED_DECORATORS.items():
             if since_vers <= sys.version_info:
                 self._deprecated_decorators.update(decorator_list)
-        for since_vers, attribute_list in DEPRECATED_ATTRIBUTES.items():
-            if since_vers <= sys.version_info:
-                self._deprecated_attributes.update(attribute_list)
         # Modules are checked by the ImportsChecker, because the list is
         # synced with the config argument deprecated-modules
 
@@ -749,7 +510,7 @@ class StdlibChecker(DeprecatedMixin, BaseChecker):
         if "target" in func_kwargs:
             return
 
-        if len(node.args) < 2 and not (node.kwargs and "target" in func_kwargs):
+        if len(node.args) < 2 and (not node.kwargs or "target" not in func_kwargs):
             self.add_message(
                 "bad-thread-instantiation", node=node, confidence=interfaces.HIGH
             )
@@ -826,18 +587,11 @@ class StdlibChecker(DeprecatedMixin, BaseChecker):
                 if name == COPY_COPY:
                     self._check_shallow_copy_environ(node)
                 elif name in ENV_GETTERS:
-                    self._check_env_function(node, name)
+                    self._check_env_function(node, inferred)
                 elif name == SUBPROCESS_RUN:
                     self._check_for_check_kw_in_run(node)
                 elif name in DEBUG_BREAKPOINTS:
                     self.add_message("forgotten-debug-statement", node=node)
-            elif (
-                isinstance(inferred, astroid.BoundMethod)
-                and inferred.name == "get"
-                and isinstance(inferred.bound, astroid.Instance)
-                and inferred.bound.qname() == OS_ENVIRON
-            ):
-                self._check_env_function(node, "os.environ.get")
             self.check_deprecated_method(node, inferred)
 
     @utils.only_required_for_messages("boolean-datetime")
@@ -864,12 +618,9 @@ class StdlibChecker(DeprecatedMixin, BaseChecker):
         "singledispatchmethod-function",
     )
     def visit_functiondef(self, node: nodes.FunctionDef) -> None:
-        if node.decorators:
-            if isinstance(node.parent, nodes.ClassDef):
-                self._check_lru_cache_decorators(node)
+        if node.decorators and isinstance(node.parent, nodes.ClassDef):
+            self._check_lru_cache_decorators(node)
             self._check_dispatch_decorators(node)
-
-    visit_asyncfunctiondef = visit_functiondef
 
     def _check_lru_cache_decorators(self, node: nodes.FunctionDef) -> None:
         """Check if instance methods are decorated with functools.lru_cache."""
@@ -927,14 +678,16 @@ class StdlibChecker(DeprecatedMixin, BaseChecker):
                     interfaces.INFERENCE,
                 )
 
-        if node.is_method():
-            if "singledispatch" in decorators_map:
-                self.add_message(
-                    "singledispatch-method",
-                    node=decorators_map["singledispatch"][0],
-                    confidence=decorators_map["singledispatch"][1],
-                )
-        elif "singledispatchmethod" in decorators_map:
+        if "singledispatch" in decorators_map and "classmethod" in decorators_map:
+            self.add_message(
+                "singledispatch-method",
+                node=decorators_map["singledispatch"][0],
+                confidence=decorators_map["singledispatch"][1],
+            )
+        elif (
+            "singledispatchmethod" in decorators_map
+            and "staticmethod" in decorators_map
+        ):
             self.add_message(
                 "singledispatchmethod-function",
                 node=decorators_map["singledispatchmethod"][0],
@@ -942,27 +695,15 @@ class StdlibChecker(DeprecatedMixin, BaseChecker):
             )
 
     def _check_redundant_assert(self, node: nodes.Call, infer: InferenceResult) -> None:
-        if not isinstance(infer, astroid.BoundMethod):
-            return
         if (
-            node.args
+            isinstance(infer, astroid.BoundMethod)
+            and node.args
             and isinstance(node.args[0], nodes.Const)
             and infer.name in {"assertTrue", "assertFalse"}
         ):
             self.add_message(
                 "redundant-unittest-assert",
                 args=(infer.name, node.args[0].value),
-                node=node,
-            )
-        elif (
-            len(node.args) > 1
-            and isinstance(node.args[0], nodes.Const)
-            and isinstance(node.args[1], nodes.Const)
-            and infer.name in {"assertEqual", "assertNotEqual"}
-        ):
-            self.add_message(
-                "redundant-unittest-assert",
-                args=(infer.name, (node.args[0].value, node.args[1].value)),
                 node=node,
             )
 
@@ -972,10 +713,10 @@ class StdlibChecker(DeprecatedMixin, BaseChecker):
             inferred = next(node.infer())
         except astroid.InferenceError:
             return
-        if isinstance(inferred, astroid.Instance) and inferred.qname() in {
-            "_pydatetime.time",
-            "datetime.time",
-        }:
+        if (
+            isinstance(inferred, astroid.Instance)
+            and inferred.qname() == "datetime.time"
+        ):
             self.add_message("boolean-datetime", node=node)
 
     def _check_open_call(
@@ -989,7 +730,7 @@ class StdlibChecker(DeprecatedMixin, BaseChecker):
                 mode_arg = utils.get_argument_from_call(
                     node, position=1, keyword="mode"
                 )
-            elif open_module in PATHLIB_MODULE:
+            elif open_module == "pathlib":
                 mode_arg = utils.get_argument_from_call(
                     node, position=0, keyword="mode"
                 )
@@ -998,43 +739,40 @@ class StdlibChecker(DeprecatedMixin, BaseChecker):
             if mode_arg:
                 confidence = INFERENCE
 
-        mode_from_default = False
         if mode_arg:
-            mode_arg, mode_from_default = _infer_mode_arg(mode_arg)
-            if mode_from_default:
-                confidence = INFERENCE
-            if func_name in OPEN_FILES_MODE:
-                if not isinstance(mode_arg, nodes.Const):
-                    return  # mode may be binary - don't guess
-                if not _check_mode_str(mode_arg.value):
-                    self.add_message(
-                        "bad-open-mode",
-                        node=node,
-                        # avoid a boolean context on the constant ``bool(NotImplemented)``
-                        # raises a TypeError on Python >= 3.14
-                        args=str(mode_arg.value),
-                        confidence=confidence,
-                    )
+            mode_arg = utils.safe_infer(mode_arg)
+            if (
+                func_name in OPEN_FILES_MODE
+                and isinstance(mode_arg, nodes.Const)
+                and not _check_mode_str(mode_arg.value)
+            ):
+                self.add_message(
+                    "bad-open-mode",
+                    node=node,
+                    args=mode_arg.value or str(mode_arg.value),
+                    confidence=confidence,
+                )
 
-        if not mode_arg or (
-            isinstance(mode_arg, nodes.Const) and "b" not in str(mode_arg.value)
+        if (
+            not mode_arg
+            or isinstance(mode_arg, nodes.Const)
+            and (not mode_arg.value or "b" not in str(mode_arg.value))
         ):
-            confidence = INFERENCE if mode_from_default else HIGH
+            confidence = HIGH
             try:
-                if open_module in PATHLIB_MODULE:
-                    match node.func.attrname:
-                        case "read_text":
-                            encoding_arg = utils.get_argument_from_call(
-                                node, position=0, keyword="encoding"
-                            )
-                        case "write_text":
-                            encoding_arg = utils.get_argument_from_call(
-                                node, position=1, keyword="encoding"
-                            )
-                        case _:
-                            encoding_arg = utils.get_argument_from_call(
-                                node, position=2, keyword="encoding"
-                            )
+                if open_module == "pathlib":
+                    if node.func.attrname == "read_text":
+                        encoding_arg = utils.get_argument_from_call(
+                            node, position=0, keyword="encoding"
+                        )
+                    elif node.func.attrname == "write_text":
+                        encoding_arg = utils.get_argument_from_call(
+                            node, position=1, keyword="encoding"
+                        )
+                    else:
+                        encoding_arg = utils.get_argument_from_call(
+                            node, position=2, keyword="encoding"
+                        )
                 else:
                     encoding_arg = utils.get_argument_from_call(
                         node, position=3, keyword="encoding"
@@ -1056,7 +794,7 @@ class StdlibChecker(DeprecatedMixin, BaseChecker):
                         "unspecified-encoding", node=node, confidence=confidence
                     )
 
-    def _check_env_function(self, node: nodes.Call, name: str) -> None:
+    def _check_env_function(self, node: nodes.Call, infer: nodes.FunctionDef) -> None:
         env_name_kwarg = "key"
         env_value_kwarg = "default"
         if node.keywords:
@@ -1075,7 +813,7 @@ class StdlibChecker(DeprecatedMixin, BaseChecker):
                 node=node,
                 message="invalid-envvar-value",
                 call_arg=utils.safe_infer(env_name_arg),
-                name=name,
+                infer=infer,
                 allow_none=False,
             )
 
@@ -1089,7 +827,7 @@ class StdlibChecker(DeprecatedMixin, BaseChecker):
         if env_value_arg:
             self._check_invalid_envvar_value(
                 node=node,
-                name=name,
+                infer=infer,
                 message="invalid-envvar-default",
                 call_arg=utils.safe_infer(env_value_arg),
                 allow_none=True,
@@ -1098,7 +836,7 @@ class StdlibChecker(DeprecatedMixin, BaseChecker):
     def _check_invalid_envvar_value(
         self,
         node: nodes.Call,
-        name: str,
+        infer: nodes.FunctionDef,
         message: str,
         call_arg: InferenceResult | None,
         allow_none: bool,
@@ -1106,23 +844,13 @@ class StdlibChecker(DeprecatedMixin, BaseChecker):
         if call_arg is None or isinstance(call_arg, util.UninferableBase):
             return
 
-        if (
-            message == "invalid-envvar-default"
-            and isinstance(node.parent, nodes.Call)
-            and isinstance(node.parent.func, nodes.Name)
-            and node.parent.func.name in {"bool", "float", "int"}
-        ):
-            return
-
+        name = infer.qname()
         if isinstance(call_arg, nodes.Const):
             emit = False
-            match call_arg.value:
-                case None:
-                    emit = not allow_none
-                case str():
-                    pass
-                case _:
-                    emit = True
+            if call_arg.value is None:
+                emit = not allow_none
+            elif not isinstance(call_arg.value, str):
+                emit = True
             if emit:
                 self.add_message(message, node=node, args=(name, call_arg.pytype()))
         else:
@@ -1139,9 +867,6 @@ class StdlibChecker(DeprecatedMixin, BaseChecker):
 
     def deprecated_decorators(self) -> Iterable[str]:
         return self._deprecated_decorators
-
-    def deprecated_attributes(self) -> Iterable[str]:
-        return self._deprecated_attributes
 
 
 def register(linter: PyLinter) -> None:

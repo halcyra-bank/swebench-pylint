@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
 
 class ByIdManagedMessagesChecker(BaseRawFileChecker):
+
     """Checks for messages that are enabled or disabled by id instead of symbol."""
 
     name = "miscellaneous"
@@ -51,7 +52,8 @@ class ByIdManagedMessagesChecker(BaseRawFileChecker):
 
 
 class EncodingChecker(BaseTokenChecker, BaseRawFileChecker):
-    """BaseChecker for encoding issues and fixme notes.
+
+    """BaseChecker for encoding issues.
 
     Checks for:
     * warning notes in the code like FIXME, XXX
@@ -90,15 +92,6 @@ class EncodingChecker(BaseTokenChecker, BaseRawFileChecker):
                 "default": "",
             },
         ),
-        (
-            "check-fixme-in-docstring",
-            {
-                "type": "yn",
-                "metavar": "<y or n>",
-                "default": False,
-                "help": "Whether or not to search for fixme's in docstrings.",
-            },
-        ),
     )
 
     def open(self) -> None:
@@ -106,21 +99,11 @@ class EncodingChecker(BaseTokenChecker, BaseRawFileChecker):
 
         notes = "|".join(re.escape(note) for note in self.linter.config.notes)
         if self.linter.config.notes_rgx:
-            notes += f"|{self.linter.config.notes_rgx}"
+            regex_string = rf"#\s*({notes}|{self.linter.config.notes_rgx})(?=(:|\s|\Z))"
+        else:
+            regex_string = rf"#\s*({notes})(?=(:|\s|\Z))"
 
-        comment_regex = rf"#\s*(?P<msg>({notes})(?=(:|\s|\Z)).*?$)"
-        self._comment_fixme_pattern = re.compile(comment_regex, re.IGNORECASE)
-
-        # single line docstring like '''this''' or """this"""
-        docstring_regex = rf"((\"\"\")|(\'\'\'))\s*(?P<msg>({notes})(?=(:|\s|\Z)).*?)((\"\"\")|(\'\'\'))"
-        self._docstring_fixme_pattern = re.compile(docstring_regex, re.IGNORECASE)
-
-        # multiline docstrings which will be split into newlines
-        # so we do not need to look for quotes/double-quotes
-        multiline_docstring_regex = rf"^\s*(?P<msg>({notes})(?=(:|\s|\Z)).*$)"
-        self._multiline_docstring_fixme_pattern = re.compile(
-            multiline_docstring_regex, re.IGNORECASE
-        )
+        self._fixme_pattern = re.compile(regex_string, re.I)
 
     def _check_encoding(
         self, lineno: int, line: bytes, file_encoding: str
@@ -152,39 +135,16 @@ class EncodingChecker(BaseTokenChecker, BaseRawFileChecker):
         if not self.linter.config.notes:
             return
         for token_info in tokens:
-            if token_info.type == tokenize.COMMENT:
-                if match := self._comment_fixme_pattern.match(token_info.string):
-                    self.add_message(
-                        "fixme",
-                        col_offset=token_info.start[1] + 1,
-                        args=match.group("msg"),
-                        line=token_info.start[0],
-                    )
-            elif self.linter.config.check_fixme_in_docstring:
-                if self._is_multiline_docstring(token_info):
-                    docstring_lines = token_info.string.split("\n")
-                    for line_no, line in enumerate(docstring_lines):
-                        if match := self._multiline_docstring_fixme_pattern.match(line):
-                            self.add_message(
-                                "fixme",
-                                col_offset=token_info.start[1] + 1,
-                                args=match.group("msg"),
-                                line=token_info.start[0] + line_no,
-                            )
-                elif match := self._docstring_fixme_pattern.match(token_info.string):
-                    self.add_message(
-                        "fixme",
-                        col_offset=token_info.start[1] + 1,
-                        args=match.group("msg"),
-                        line=token_info.start[0],
-                    )
-
-    def _is_multiline_docstring(self, token_info: tokenize.TokenInfo) -> bool:
-        return (
-            token_info.type == tokenize.STRING
-            and (token_info.line.lstrip().startswith(('"""', "'''")))
-            and "\n" in token_info.line.rstrip()
-        )
+            if token_info.type != tokenize.COMMENT:
+                continue
+            comment_text = token_info.string[1:].lstrip()  # trim '#' and white-spaces
+            if self._fixme_pattern.search("#" + comment_text.lower()):
+                self.add_message(
+                    "fixme",
+                    col_offset=token_info.start[1] + 1,
+                    args=comment_text,
+                    line=token_info.start[0],
+                )
 
 
 def register(linter: PyLinter) -> None:

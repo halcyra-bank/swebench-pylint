@@ -7,7 +7,7 @@ Regression tests for https://github.com/pylint-dev/pylint/issues/4633
 from queue import Queue
 from unittest.mock import MagicMock
 
-mock = MagicMock(name="mock")  # pylint: disable=invalid-name
+mock = MagicMock(name="mock")
 
 
 class Ham(mock.spam):

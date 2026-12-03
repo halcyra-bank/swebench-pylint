@@ -11,7 +11,7 @@ class Base:
         return object
 
 
-subclass = Base.get_first_subclass()  # pylint: disable=invalid-name
+subclass = Base.get_first_subclass()
 
 
 class Another(subclass):

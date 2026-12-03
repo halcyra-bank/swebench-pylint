@@ -19,7 +19,7 @@ elif CONSTANT and True:  # [simplifiable-condition]
 while CONSTANT and True:  # [simplifiable-condition]
     break
 1 if CONSTANT or False else 2  # [simplifiable-condition]
-Z = [x for x in range(10) if x or False]  # [simplifiable-condition]
+z = [x for x in range(10) if x or False]  # [simplifiable-condition]
 
 # Simplifies recursively
 assert CONSTANT or (True and False)  # [simplifiable-condition]
@@ -34,8 +34,3 @@ assert {} or CONSTANT  # [simplifiable-condition]
 CONSTANT or True
 bool(CONSTANT or OTHER)
 bool(func(CONSTANT or True))
-
-# https://www.reddit.com/r/learnpython/comments/y5vtrw/confused_on_pylint_message_simplifiablecondition/
-BOARD = {}
-if "wking" and "bking" in BOARD.values():  # [simplifiable-condition]
-    pass

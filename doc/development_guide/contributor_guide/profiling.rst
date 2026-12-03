@@ -5,25 +5,6 @@
  Profiling and performance analysis
 ===================================
 
-Benchmarks
-----------
-
-`CodSpeed <https://codspeed.io/>`_ runs the benchmarks in ``tests/benchmark`` on every
-pull request that changes ``pylint``, and comments when a benchmark gets slower or
-faster than on ``main``. Most benchmarks count CPU instructions, so their results do
-not depend on the machine, and the CodSpeed dashboard shows which function changed.
-Benchmarks marked ``wall_clock`` measure time instead, because their work happens in
-other processes.
-
-To run the benchmarks on your machine, measuring time:
-
-.. sourcecode:: bash
-
-    pytest tests/benchmark --codspeed
-
-Without ``--codspeed``, each benchmark runs once as a normal test, and the ones linting
-a primer project are skipped.
-
 Performance analysis for Pylint
 -------------------------------
 
@@ -109,7 +90,7 @@ and thus is displayed as being 0.
 
 Often you are more interested in the cumulative time (per call). This refers to the time spent within the function
 and any of the functions it called or the functions they called (etc.). In our example, the ``visit_importfrom``
-method and all of its child-functions took a little over 8 seconds to execute, with an execution time of
+method and all of its child-functions took a little over 8 seconds to exectute, with an execution time of
 0.013 ms per call.
 
 You can also search the ``profiler_stats`` for an individual function you want to check. For example

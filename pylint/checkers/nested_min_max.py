@@ -23,7 +23,7 @@ DICT_TYPES = (
     objects.DictValues,
     objects.DictKeys,
     objects.DictItems,
-    nodes.Dict,
+    nodes.node_classes.Dict,
 )
 
 
@@ -46,54 +46,34 @@ class NestedMinMaxChecker(BaseChecker):
     }
 
     @classmethod
-    def maybe_get_inferred_min_max_call(
-        cls, node: nodes.Call
-    ) -> nodes.FunctionDef | None:
+    def is_min_max_call(cls, node: nodes.NodeNG) -> bool:
+        if not isinstance(node, nodes.Call):
+            return False
+
         inferred = safe_infer(node.func)
-        if (
+        return (
             isinstance(inferred, nodes.FunctionDef)
             and inferred.qname() in cls.FUNC_NAMES
-        ):
-            return inferred
-        return None
+        )
 
     @classmethod
-    def get_redundant_calls(
-        cls, node: nodes.Call, inferred_call: nodes.FunctionDef
-    ) -> list[nodes.Call]:
+    def get_redundant_calls(cls, node: nodes.Call) -> list[nodes.Call]:
         return [
             arg
             for arg in node.args
-            if (
-                isinstance(arg, nodes.Call)
-                and (inferred := cls.maybe_get_inferred_min_max_call(arg))
-                and inferred.qname == inferred_call.qname
-                # Nesting is useful for finding the maximum in a matrix.
-                # Allow: max(max([[1, 2, 3], [4, 5, 6]]))
-                # Meaning, redundant call only if parent max call has more than 1 arg.
-                and len(arg.parent.args) > 1
-                # An inner call carrying keyword arguments (e.g. ``key=`` or
-                # ``default=``) must not be flattened: the keyword would be
-                # silently dropped and the suggested call would change the
-                # result, e.g. ``max(a, max(b, c, key=k))``.
-                and not arg.keywords
-            )
+            if cls.is_min_max_call(arg) and arg.func.name == node.func.name
         ]
 
     @only_required_for_messages("nested-min-max")
     def visit_call(self, node: nodes.Call) -> None:
-        inferred = self.maybe_get_inferred_min_max_call(node)
-        if inferred is None:
+        if not self.is_min_max_call(node):
             return
 
-        redundant_calls = self.get_redundant_calls(node, inferred)
+        redundant_calls = self.get_redundant_calls(node)
         if not redundant_calls:
             return
 
         fixed_node = copy.copy(node)
-        # Only args lifted from a single-argument inner call may be splatted;
-        # args from a multi-arg inner call are compared as whole objects, so keep them.
-        splattable_args: set[int] = set()
         while len(redundant_calls) > 0:
             for i, arg in enumerate(fixed_node.args):
                 # Exclude any calls with generator expressions as there is no
@@ -104,21 +84,22 @@ class NestedMinMaxChecker(BaseChecker):
                     return
 
                 if arg in redundant_calls:
-                    if len(arg.args) == 1:
-                        splattable_args.add(id(arg.args[0]))
                     fixed_node.args = (
                         fixed_node.args[:i] + arg.args + fixed_node.args[i + 1 :]
                     )
                     break
 
-            redundant_calls = self.get_redundant_calls(fixed_node, inferred)
+            redundant_calls = self.get_redundant_calls(fixed_node)
 
         for idx, arg in enumerate(fixed_node.args):
             if not isinstance(arg, nodes.Const):
-                if id(arg) in splattable_args and self._is_splattable_expression(arg):
+                inferred = safe_infer(arg)
+                if isinstance(
+                    inferred, (nodes.List, nodes.Tuple, nodes.Set, *DICT_TYPES)
+                ):
                     splat_node = nodes.Starred(
                         ctx=Context.Load,
-                        lineno=arg.lineno,
+                        lineno=inferred.lineno,
                         col_offset=0,
                         parent=nodes.NodeNG(
                             lineno=None,
@@ -131,55 +112,18 @@ class NestedMinMaxChecker(BaseChecker):
                         end_col_offset=0,
                     )
                     splat_node.value = arg
-                    fixed_node.args = [
-                        *fixed_node.args[:idx],
-                        splat_node,
-                        *fixed_node.args[idx + 1 :],
-                    ]
-        func_name = (
-            node.func.attrname
-            if isinstance(node.func, nodes.Attribute)
-            else node.func.name
-        )
+                    fixed_node.args = (
+                        fixed_node.args[:idx]
+                        + [splat_node]
+                        + fixed_node.args[idx + 1 : idx]
+                    )
+
         self.add_message(
             "nested-min-max",
             node=node,
-            args=(func_name, fixed_node.as_string()),
+            args=(node.func.name, fixed_node.as_string()),
             confidence=INFERENCE,
         )
-
-    def _is_splattable_expression(self, arg: nodes.NodeNG) -> bool:
-        """Returns true if expression under min/max could be converted to splat
-        expression.
-        """
-        # Support sequence addition (operator __add__)
-        if isinstance(arg, nodes.BinOp) and arg.op == "+":
-            return self._is_splattable_expression(
-                arg.left
-            ) and self._is_splattable_expression(arg.right)
-        # Support dict merge (operator __or__)
-        if isinstance(arg, nodes.BinOp) and arg.op == "|":
-            return self._is_splattable_expression(
-                arg.left
-            ) and self._is_splattable_expression(arg.right)
-
-        inferred = safe_infer(arg)
-        if inferred and inferred.pytype() in {"builtins.list", "builtins.tuple"}:
-            return True
-        if isinstance(
-            inferred or arg,
-            (
-                nodes.List,
-                nodes.Tuple,
-                nodes.Set,
-                nodes.ListComp,
-                nodes.DictComp,
-                *DICT_TYPES,
-            ),
-        ):
-            return True
-
-        return False
 
 
 def register(linter: PyLinter) -> None:

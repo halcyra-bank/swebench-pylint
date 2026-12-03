@@ -3,7 +3,7 @@
 
 try:
     1/0
-except (ValueError | TypeError): # [wrong-exception-operation, catching-non-exception]
+except (ValueError | TypeError): # [wrong-exception-operation]
     pass
 
 try:

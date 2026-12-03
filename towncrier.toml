@@ -1,20 +1,16 @@
 [tool.towncrier]
-version = "4.2.0"
+version = "3.0.0"
 directory = "doc/whatsnew/fragments"
-filename = "doc/whatsnew/4/4.2/index.rst"
+filename = "doc/whatsnew/3/3.0/index.rst"
 template = "doc/whatsnew/fragments/_template.rst"
-wrap = false  # doesn't wrap links correctly if beginning with indentation
+issue_format = "`#{issue} <https://github.com/pylint-dev/pylint/issues/{issue}>`_"
+wrap = true
 
 # Definition of fragment types.
 # We want the changelog to show in the same order as the fragment types
 # are defined here. Therefore we have to use the array-style fragment definition.
 # The table-style definition, although more concise, would be sorted alphabetically.
 # https://github.com/twisted/towncrier/issues/437
-[[tool.towncrier.type]]
-directory = "security"
-name = "Security Fixes"
-showcontent = true
-
 [[tool.towncrier.type]]
 directory = "breaking"
 name = "Breaking Changes"

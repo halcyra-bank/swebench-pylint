@@ -116,7 +116,8 @@ for i in 8.5:  # [not-an-iterable]
 for i in 10:  # [not-an-iterable]
     pass
 
-# skip uninferable bases
+
+# skip uninferable instances
 from some_missing_module import Iterable
 
 class MyClass(Iterable):
@@ -125,11 +126,6 @@ class MyClass(Iterable):
 m = MyClass()
 for i in m:
     print(i)
-
-# skip uninferable instances
-ambiguous = range(i) or range(i)
-for j in ambiguous:
-    print(j)
 
 # skip checks if statement is inside mixin/base/abstract class
 class ManagedAccessViewMixin:
@@ -198,10 +194,3 @@ for elem in HasDynamicGetattr():
 
 # Regression test for https://github.com/pylint-dev/pylint/issues/6372
 string_twos = "".join(str(*y) for _, *y in [[1, 2], [1, 2]])
-
-# Regression test for https://github.com/pylint-dev/pylint/issues/9729
-class Model:
-    field: list[int] | None = None
-
-    def method(self):
-        return [f + 1 for f in self.field] if self.field else None

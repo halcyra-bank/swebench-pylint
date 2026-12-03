@@ -8,4 +8,4 @@ def unpack(num) -> tuple[int, int]:
         case _:
             return 0, 0
 
-X, Y = unpack(1)
+x, y = unpack(1)

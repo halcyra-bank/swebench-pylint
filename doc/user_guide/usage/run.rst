@@ -18,7 +18,8 @@ On versions below 2.15, specifying a directory that is not an explicit package
     mydir/__init__.py:1:0: F0010: error while code parsing: Unable to load file mydir/__init__.py:
     [Errno 2] No such file or directory: 'mydir/__init__.py' (parse-error)
 
-Thus, on versions before 2.15 using the ``--recursive=y`` option allows for linting a namespace package::
+Thus, on versions before 2.15, or when dealing with certain edge cases that have not yet been solved,
+using the ``--recursive=y`` option allows for linting a namespace package::
 
     pylint --recursive=y mydir mymodule mypackage
 
@@ -94,31 +95,24 @@ command line using the ``--rcfile`` option.  Otherwise, Pylint searches for a
 configuration file in the following order and uses the first one it finds:
 
 #. ``pylintrc`` in the current working directory
-#. ``pylintrc.toml`` in the current working directory,
-   providing it has a ``tool.pylint`` table.
 #. ``.pylintrc`` in the current working directory
-#. ``.pylintrc.toml`` in the current working directory,
-   providing it has a ``tool.pylint`` table.
 #. ``pyproject.toml`` in the current working directory,
-   providing it has a ``tool.pylint`` table.
-   Options can be placed directly in ``[tool.pylint]`` or in sub-tables,
-   for example ``[tool.pylint.'MESSAGES CONTROL']``. Options can also be passed
+   providing it has at least one ``tool.pylint.`` section.
+   The ``pyproject.toml`` must prepend section names with ``tool.pylint.``,
+   for example ``[tool.pylint.'MESSAGES CONTROL']``. They can also be passed
    in on the command line.
 #. ``setup.cfg`` in the current working directory,
-   providing it has a ``pylint`` section or a section beginning with ``pylint.``.
+   providing it has at least one ``pylint.`` section
 #. ``tox.ini`` in the current working directory,
-   providing it has a ``pylint`` section or a section beginning with ``pylint.``.
-#. If the current working directory is in a Python package, Pylint searches
-   up the hierarchy of Python packages until it finds a ``pylintrc``,
-   ``pylintrc.toml``, ``.pylintrc`` or ``.pylintrc.toml`` file. Here, a
-   ``.toml`` file is used even if it has no ``tool.pylint`` table.
-   This allows you to specify coding standards on a module-by-module
-   basis.  Of course, a directory is judged to be a Python package if it
+   providing it has at least one ``pylint.`` section
+#. Pylint will search for the ``pyproject.toml`` file up the directories hierarchy
+   unless it's found, or a ``.git``/``.hg`` directory is found, or the file system root
+   is approached.
+#. If the current working directory is in a Python package, Pylint searches \
+   up the hierarchy of Python packages until it finds a ``pylintrc`` file. \
+   This allows you to specify coding standards on a module-by-module \
+   basis.  Of course, a directory is judged to be a Python package if it \
    contains an ``__init__.py`` file.
-#. The nearest ``pyproject.toml`` up the directory hierarchy, providing it has a
-   ``tool.pylint`` table. The search stops at the first ``pyproject.toml`` found,
-   even if it has no ``tool.pylint`` table, at a directory containing a
-   ``.git``/``.hg`` directory, or at the file system root.
 #. The file named by environment variable ``PYLINTRC``
 #. if you have a home directory which isn't ``/root``:
 
@@ -155,7 +149,6 @@ Parallel execution
 It is possible to speed up the execution of Pylint. If the running computer
 has more CPUs than one, then the work for checking all files could be spread across all
 cores via Pylints's sub-processes.
-
 This functionality is exposed via the ``-j`` command-line parameter.
 If the provided number is 0, then the total number of CPUs will be autodetected and used.
 
@@ -166,15 +159,6 @@ Example::
 This will spawn 4 parallel Pylint sub-process, where each provided module will
 be checked in parallel. Discovered problems by checkers are not displayed
 immediately. They are shown just after checking a module is complete.
-
-You can also do your own parallelization by launching pylint multiple times on subsets
-of your files (like ``pre-commit`` with the default ``require_serial=false`` does).
-Be aware, though: pylint should analyse all your code at once in order to best infer
-the actual values that result from calls. If only some of the files are given, pylint
-might miss a particular value's type and produce inferior inference for the subset.
-It can also be unexpectedly different when the file set changes because the new
-slicing can change the inference. So, don't do this if correctness and determinism
-are important to you.
 
 Exit codes
 ----------

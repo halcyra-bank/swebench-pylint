@@ -6,18 +6,18 @@ from __future__ import annotations
 
 import configparser
 import os
-import tomllib
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
-RC_NAMES = (
-    Path("pylintrc"),
-    Path("pylintrc.toml"),
-    Path(".pylintrc"),
-    Path(".pylintrc.toml"),
-)
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    import tomli as tomllib
+
+RC_NAMES = (Path("pylintrc"), Path(".pylintrc"))
 PYPROJECT_NAME = Path("pyproject.toml")
-CONFIG_NAMES = (*RC_NAMES, PYPROJECT_NAME, Path("setup.cfg"), Path("tox.ini"))
+CONFIG_NAMES = (*RC_NAMES, PYPROJECT_NAME, Path("setup.cfg"))
 
 
 def _find_pyproject() -> Path:
@@ -50,16 +50,13 @@ def _toml_has_config(path: Path | str) -> bool:
     return "pylint" in content.get("tool", [])
 
 
-def _cfg_or_ini_has_config(path: Path | str) -> bool:
+def _cfg_has_config(path: Path | str) -> bool:
     parser = configparser.ConfigParser()
     try:
         parser.read(path, encoding="utf-8")
     except configparser.Error:
         return False
-    return any(
-        section == "pylint" or section.startswith("pylint.")
-        for section in parser.sections()
-    )
+    return any(section.startswith("pylint.") for section in parser.sections())
 
 
 def _yield_default_files() -> Iterator[Path]:
@@ -69,10 +66,7 @@ def _yield_default_files() -> Iterator[Path]:
             if config_name.is_file():
                 if config_name.suffix == ".toml" and not _toml_has_config(config_name):
                     continue
-                if config_name.suffix in {
-                    ".cfg",
-                    ".ini",
-                } and not _cfg_or_ini_has_config(config_name):
+                if config_name.suffix == ".cfg" and not _cfg_has_config(config_name):
                     continue
 
                 yield config_name.resolve()

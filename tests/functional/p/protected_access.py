@@ -4,7 +4,6 @@
 # pylint: disable=no-self-argument, undefined-variable, unused-variable
 
 import os
-from typing import Generic, TypeVar
 
 # Test that exclude-protected can be used to exclude names from protected-access warning
 class Protected:
@@ -18,6 +17,18 @@ OBJ = Protected()
 OBJ._meta
 OBJ._manager
 OBJ._teta  # [protected-access]
+
+
+# Make sure protect-access doesn't raise an exception Uninferable attributes
+class MC:
+    @property
+    def nargs(self):
+        return 1 if self._nargs else 2
+
+
+class Application(metaclass=MC):
+    def __no_special__(cls):
+        nargs = obj._nargs  # [protected-access]
 
 
 class Light:
@@ -41,19 +52,3 @@ print(os._exit)
 # and does not emit a `protected-access` message:
 class BaseTomato:
     _sauce = 42
-
-
-# Calling a protected method through a subscripted generic base is fine,
-# as it is for a plain base class.
-T = TypeVar("T")
-
-
-class GenericParent(Generic[T]):
-    def _foo(self):
-        pass
-
-
-class GenericChild(GenericParent[T]):
-    def _foo(self):
-        GenericParent._foo(self)
-        GenericParent[T]._foo(self)

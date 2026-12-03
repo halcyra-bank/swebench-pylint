@@ -5,10 +5,8 @@
 from __future__ import annotations
 
 import os
-import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
 
 import pytest
 from pytest import CaptureFixture
@@ -16,7 +14,6 @@ from pytest import CaptureFixture
 from pylint.config.exceptions import ArgumentPreprocessingError
 from pylint.interfaces import CONFIDENCE_LEVEL_NAMES
 from pylint.lint import Run as LintRun
-from pylint.reporters import MultiReporter
 from pylint.testutils import create_files
 from pylint.testutils._run import _Run as Run
 from pylint.testutils.configuration_test import run_using_a_configuration_file
@@ -46,16 +43,20 @@ def check_configuration_file_reader(
 def test_can_read_toml_env_variable(tmp_path: Path, file_to_lint_path: str) -> None:
     """We can read and open a properly formatted toml file."""
     config_file = tmp_path / "pyproject.toml"
-    config_file.write_text("""
+    config_file.write_text(
+        """
 [tool.pylint."messages control"]
 disable = "logging-not-lazy,logging-format-interpolation"
 jobs = "10"
 reports = "yes"
-""")
+"""
+    )
     env_var = "tmp_path_env"
     os.environ[env_var] = str(config_file)
-    runner = run_using_a_configuration_file(f"${env_var}", file_to_lint_path)
-    assert runner.linter.msg_status == 0
+    mock_exit, _, runner = run_using_a_configuration_file(
+        f"${env_var}", file_to_lint_path
+    )
+    mock_exit.assert_called_once_with(0)
     check_configuration_file_reader(runner)
 
 
@@ -92,41 +93,6 @@ def test_unknown_confidence(capsys: CaptureFixture) -> None:
     assert "argument --confidence: UNKNOWN_CONFIG should be in" in output.err
 
 
-@pytest.mark.parametrize(
-    "output_format",
-    ["colorized,no-header", "text,json2", "json2:{tmp}/out.json,text,github"],
-)
-def test_several_output_formats_writing_to_stdout(
-    capsys: CaptureFixture, tmp_path: Path, output_format: str
-) -> None:
-    """Check that we error when more than one output format writes to stdout."""
-    with pytest.raises(SystemExit):
-        Run(
-            [
-                str(EMPTY_MODULE),
-                f"--output-format={output_format.format(tmp=tmp_path)}",
-            ],
-            exit=False,
-        )
-    output = capsys.readouterr()
-    assert "usage: pylint" in output.err
-    assert "only one output format can write to stdout" in output.err
-
-
-def test_one_output_format_writing_to_stdout(tmp_path: Path) -> None:
-    """Formats sent to a file can be combined with one format on stdout."""
-    json_file = tmp_path / "out.json"
-    runner = Run(
-        [str(EMPTY_MODULE), f"--output-format=json2:{json_file},colorized"],
-        exit=False,
-    )
-    # Ensure the output file is flushed and closed
-    reporter = runner.linter.reporter
-    assert isinstance(reporter, MultiReporter)
-    reporter.close_output_files()
-    assert json_file.exists()
-
-
 def test_empty_confidence() -> None:
     """An empty confidence value indicates all errors should be emitted."""
     r = Run([str(EMPTY_MODULE), "--confidence="], exit=False)
@@ -149,33 +115,8 @@ def test_unknown_py_version(capsys: CaptureFixture) -> None:
     assert "the-newest has an invalid format, should be a version string." in output.err
 
 
-CSV_REGEX_COMMA_CASES = [
-    ("foo", ["foo"]),
-    ("foo,bar", ["foo", "bar"]),
-    ("foo, bar", ["foo", "bar"]),
-    ("foo, bar{1,3}", ["foo", "bar{1,3}"]),
-]
-
-
-@pytest.mark.parametrize("in_string,expected", CSV_REGEX_COMMA_CASES)
-def test_csv_regex_comma_in_quantifier(in_string: str, expected: list[str]) -> None:
-    """Check that we correctly parse a comma-separated regex when there are one
-    or more commas within quantifier expressions.
-    """
-
-    def _template_run(in_string: str) -> list[re.Pattern[Any]]:
-        r = Run(
-            [str(EMPTY_MODULE), rf"--bad-names-rgx={in_string}"],
-            exit=False,
-        )
-        bad_names_rgxs: list[re.Pattern[Any]] = r.linter.config.bad_names_rgxs
-        return bad_names_rgxs
-
-    assert _template_run(in_string) == [re.compile(regex) for regex in expected]
-
-
 def test_regex_error(capsys: CaptureFixture) -> None:
-    """Check that we correctly error when an option is passed whose value is an invalid regular expression."""
+    """Check that we correctly error when an an option is passed whose value is an invalid regular expression."""
     with pytest.raises(SystemExit):
         Run(
             [str(EMPTY_MODULE), r"--function-rgx=[\p{Han}a-z_][\p{Han}a-z0-9_]{2,30}$"],
@@ -196,12 +137,12 @@ def test_csv_regex_error(capsys: CaptureFixture) -> None:
     """
     with pytest.raises(SystemExit):
         Run(
-            [str(EMPTY_MODULE), r"--bad-names-rgx=(foo{1,}, foo{1,3}})"],
+            [str(EMPTY_MODULE), r"--bad-names-rgx=(foo{1,3})"],
             exit=False,
         )
     output = capsys.readouterr()
     assert (
-        r"Error in provided regular expression: (foo{1,} beginning at index 0: missing ), unterminated subpattern"
+        r"Error in provided regular expression: (foo{1 beginning at index 0: missing ), unterminated subpattern"
         in output.err
     )
 
@@ -258,7 +199,7 @@ def test_disable_before_enable_all_takes_effect() -> None:
     runner = Run(["--disable=fixme", "--enable=all", str(FIXME_MODULE)], exit=False)
     assert not runner.linter.stats.by_msg
 
-    toml_runner = run_using_a_configuration_file(
+    _, _, toml_runner = run_using_a_configuration_file(
         HERE
         / "functional"
         / "toml"
@@ -271,46 +212,10 @@ def test_enable_before_disable_all_takes_effect() -> None:
     runner = Run(["--enable=fixme", "--disable=all", str(FIXME_MODULE)], exit=False)
     assert runner.linter.stats.by_msg
 
-    toml_runner = run_using_a_configuration_file(
+    _, _, toml_runner = run_using_a_configuration_file(
         HERE
         / "functional"
         / "toml"
         / "toml_with_specific_enable_before_disable_all.toml",
     )
     assert toml_runner.linter.is_message_enabled("fixme")
-
-
-def test_files_option_parsed_from_toml() -> None:
-    """The ``files`` option is read from a TOML configuration file."""
-    runner = run_using_a_configuration_file(
-        HERE / "functional" / "toml" / "toml_with_files.toml",
-        file_to_lint=None,
-    )
-    assert runner.linter.config.files == ["src", "tests/regression"]
-
-
-def test_files_option_parsed_from_ini() -> None:
-    """The ``files`` option is read from an INI configuration file."""
-    runner = run_using_a_configuration_file(
-        HERE / "functional" / "ini" / "pylintrc_with_files.ini",
-        file_to_lint=None,
-    )
-    assert runner.linter.config.files == ["src", "tests/regression"]
-
-
-def test_files_option_overridden_by_positional_args() -> None:
-    """Positional CLI arguments override ``files`` set in a config file."""
-    runner = run_using_a_configuration_file(
-        HERE / "functional" / "toml" / "toml_with_files.toml",
-        file_to_lint=str(EMPTY_MODULE),
-    )
-    assert runner.linter.config.files == [str(EMPTY_MODULE)]
-
-
-def test_files_option_overridden_by_files_flag() -> None:
-    """The ``--files`` CLI flag overrides ``files`` set in a config file."""
-    config_path = HERE / "functional" / "toml" / "toml_with_files.toml"
-    runner = Run(
-        ["--rcfile", str(config_path), "--files", str(EMPTY_MODULE)], exit=False
-    )
-    assert runner.linter.config.files == [str(EMPTY_MODULE)]

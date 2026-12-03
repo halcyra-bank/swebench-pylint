@@ -6,31 +6,27 @@
 
 from __future__ import annotations
 
-import _string
 import builtins
 import fnmatch
 import itertools
 import numbers
 import re
 import string
-import warnings
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Iterable, Iterator
 from functools import lru_cache, partial
 from re import Match
-from typing import TYPE_CHECKING, TypeVar
+from typing import TYPE_CHECKING, Any, Callable, TypeVar
 
-import astroid
-import astroid.exceptions
-import astroid.helpers
-from astroid import TooManyLevelsError, bases, nodes, objects, util
+import _string
+import astroid.objects
+from astroid import TooManyLevelsError, nodes, util
 from astroid.context import InferenceContext
 from astroid.exceptions import AstroidError
-from astroid.nodes._base_nodes import ImportNode, Statement
+from astroid.nodes._base_nodes import ImportNode
 from astroid.typing import InferenceResult, SuccessfulInferenceResult
 
-from pylint.constants import TYPING_NEVER, TYPING_NORETURN
-
 if TYPE_CHECKING:
+    from functools import _lru_cache_wrapper
 
     from pylint.checkers import BaseChecker
 
@@ -56,13 +52,6 @@ TYPING_PROTOCOLS = frozenset(
     {"typing.Protocol", "typing_extensions.Protocol", ".Protocol"}
 )
 COMMUTATIVE_OPERATORS = frozenset({"*", "+", "^", "&", "|"})
-REVERSED_COMPS = {"<": ">", "<=": ">=", ">": "<", ">=": "<=", "==": "==", "!=": "!="}
-"""Comparators mapped to the comparator to use once the operands are swapped.
-
-Membership and identity operators are left out on purpose: unlike for
-:func:`get_inverse_comparator`, swapping the operands of ``in`` or ``is``
-changes the meaning of the comparison.
-"""
 ITER_METHOD = "__iter__"
 AITER_METHOD = "__aiter__"
 NEXT_METHOD = "__next__"
@@ -246,13 +235,7 @@ SUBSCRIPTABLE_CLASSES_PEP585 = frozenset(
 SINGLETON_VALUES = {True, False, None}
 
 TERMINATING_FUNCS_QNAMES = frozenset(
-    {
-        "_sitebuiltins.Quitter",
-        "sys.exit",
-        "posix._exit",
-        "nt._exit",
-        "unittest.case.TestCase.fail",
-    }
+    {"_sitebuiltins.Quitter", "sys.exit", "posix._exit", "nt._exit"}
 )
 
 
@@ -309,32 +292,6 @@ def is_defined_in_scope(
     return defnode_in_scope(var_node, varname, scope) is not None
 
 
-def _defnode_in_targets(
-    var_node: nodes.NodeNG,
-    varname: str,
-    targets: Iterable[nodes.NodeNG],
-    scope: nodes.LocalsDictNodeNG,
-) -> nodes.AssignName | None:
-    """Return the node binding ``varname`` in ``targets`` before ``var_node``.
-
-    Targets are bound left to right, so a name read inside a target, as in
-    ``a = b[a] = 0`` or ``with f() as (a, b[a]):``, can only use a name bound
-    before it.
-    """
-    for target in targets:
-        for ass_node in target.nodes_of_class(nodes.AssignName):
-            if (ass_node.lineno, ass_node.col_offset) > (
-                var_node.lineno,
-                var_node.col_offset,
-            ):
-                return None
-            # Skip names bound in a nested scope, such as a lambda or
-            # comprehension inside a subscript
-            if ass_node.name == varname and ass_node.scope() is scope:
-                return ass_node
-    return None
-
-
 # pylint: disable = too-many-branches
 def defnode_in_scope(
     var_node: nodes.NodeNG,
@@ -354,17 +311,11 @@ def defnode_in_scope(
             if ass_node.name == varname:
                 return ass_node
     elif isinstance(scope, nodes.With):
-        # Each item's target is bound after its context manager is evaluated
-        return _defnode_in_targets(
-            var_node,
-            varname,
-            (ids for _, ids in scope.items if ids is not None),
-            scope.scope(),
-        )
-    elif isinstance(scope, nodes.Assign):
-        # The targets are bound after the value is evaluated
-        if any(target.parent_of(var_node) for target in scope.targets):
-            return _defnode_in_targets(var_node, varname, scope.targets, scope.scope())
+        for expr, ids in scope.items:
+            if expr.parent_of(var_node):
+                break
+            if ids and isinstance(ids, nodes.AssignName) and ids.name == varname:
+                return ids
     elif isinstance(scope, (nodes.Lambda, nodes.FunctionDef)):
         if scope.args.is_argument(varname):
             # If the name is found inside a default value
@@ -404,9 +355,6 @@ def is_defined_before(var_node: nodes.Name) -> bool:
         defnode = defnode_in_scope(var_node, varname, parent)
         if defnode is None:
             continue
-        if isinstance(parent, nodes.Assign):
-            # Bound by an earlier target of the same assignment
-            return True
         defnode_scope = defnode.scope()
         if isinstance(
             defnode_scope, (*COMP_NODE_TYPES, nodes.Lambda, nodes.FunctionDef)
@@ -488,7 +436,7 @@ def is_func_decorator(node: nodes.NodeNG) -> bool:
 
 
 def is_ancestor_name(frame: nodes.ClassDef, node: nodes.NodeNG) -> bool:
-    """Return whether `frame` is an nodes.Class node with `node` in the
+    """Return whether `frame` is an astroid.Class node with `node` in the
     subtree of its bases attribute.
     """
     if not isinstance(frame, nodes.ClassDef):
@@ -536,7 +484,7 @@ def only_required_for_messages(
     """
 
     def store_messages(
-        func: AstCallbackMethod[_CheckerT, _NodeT],
+        func: AstCallbackMethod[_CheckerT, _NodeT]
     ) -> AstCallbackMethod[_CheckerT, _NodeT]:
         func.checks_msgs = messages  # type: ignore[attr-defined]
         return func
@@ -742,11 +690,11 @@ def node_frame_class(node: nodes.NodeNG) -> nodes.ClassDef | None:
     return klass
 
 
-def get_outer_class(class_node: nodes.ClassDef) -> nodes.ClassDef | None:
+def get_outer_class(class_node: astroid.ClassDef) -> astroid.ClassDef | None:
     """Return the class that is the outer class of given (nested) class_node."""
     parent_klass = class_node.parent.frame()
 
-    return parent_klass if isinstance(parent_klass, nodes.ClassDef) else None
+    return parent_klass if isinstance(parent_klass, astroid.ClassDef) else None
 
 
 def is_attr_private(attrname: str) -> Match[str] | None:
@@ -799,11 +747,9 @@ def infer_kwarg_from_call(call_node: nodes.Call, keyword: str) -> nodes.Name | N
     for arg in call_node.kwargs:
         inferred = safe_infer(arg.value)
         if isinstance(inferred, nodes.Dict):
-            for key, value in inferred.items:
-                # Keys can be any expression (or None for '**' unpacking),
-                # only string constants can name a keyword argument.
-                if isinstance(key, nodes.Const) and key.value == keyword:
-                    return value
+            for item in inferred.items:
+                if item[0].value == keyword:
+                    return item[1]
 
     return None
 
@@ -847,10 +793,8 @@ def error_of_type(
     return handler.catch(expected_errors)  # type: ignore[no-any-return]
 
 
-def decorated_with_property(node: nodes.NodeNG) -> bool:
+def decorated_with_property(node: nodes.FunctionDef) -> bool:
     """Detect if the given function node is decorated with a property."""
-    if not isinstance(node, nodes.FunctionDef):
-        return False
     if not node.decorators:
         return False
     for decorator in node.decorators.nodes:
@@ -907,7 +851,7 @@ def _is_property_decorator(decorator: nodes.Name) -> bool:
                 inferred = safe_infer(returns[0].value)
                 if (
                     inferred
-                    and isinstance(inferred, objects.Property)
+                    and isinstance(inferred, astroid.objects.Property)
                     and isinstance(inferred.function, nodes.FunctionDef)
                 ):
                     return decorated_with_property(inferred.function)
@@ -930,7 +874,7 @@ def decorated_with(
             if any(
                 i.name in qnames or i.qname() in qnames
                 for i in decorator_node.infer()
-                if isinstance(i, (nodes.ClassDef, nodes.FunctionDef))
+                if i is not None and not isinstance(i, util.UninferableBase)
             ):
                 return True
         except astroid.InferenceError:
@@ -938,10 +882,59 @@ def decorated_with(
     return False
 
 
+def uninferable_final_decorators(
+    node: nodes.Decorators,
+) -> list[nodes.Attribute | nodes.Name | None]:
+    """Return a list of uninferable `typing.final` decorators in `node`.
+
+    This function is used to determine if the `typing.final` decorator is used
+    with an unsupported Python version; the decorator cannot be inferred when
+    using a Python version lower than 3.8.
+    """
+    decorators = []
+    for decorator in getattr(node, "nodes", []):
+        import_nodes: tuple[nodes.Import | nodes.ImportFrom] | None = None
+
+        # Get the `Import` node. The decorator is of the form: @module.name
+        if isinstance(decorator, nodes.Attribute):
+            inferred = safe_infer(decorator.expr)
+            if isinstance(inferred, nodes.Module) and inferred.qname() == "typing":
+                _, import_nodes = decorator.expr.lookup(decorator.expr.name)
+
+        # Get the `ImportFrom` node. The decorator is of the form: @name
+        elif isinstance(decorator, nodes.Name):
+            _, import_nodes = decorator.lookup(decorator.name)
+
+        # The `final` decorator is expected to be found in the
+        # import_nodes. Continue if we don't find any `Import` or `ImportFrom`
+        # nodes for this decorator.
+        if not import_nodes:
+            continue
+        import_node = import_nodes[0]
+
+        if not isinstance(import_node, (astroid.Import, astroid.ImportFrom)):
+            continue
+
+        import_names = dict(import_node.names)
+
+        # Check if the import is of the form: `from typing import final`
+        is_from_import = ("final" in import_names) and import_node.modname == "typing"
+
+        # Check if the import is of the form: `import typing`
+        is_import = ("typing" in import_names) and getattr(
+            decorator, "attrname", None
+        ) == "final"
+
+        if is_from_import or is_import:
+            inferred = safe_infer(decorator)
+            if inferred is None or isinstance(inferred, util.UninferableBase):
+                decorators.append(decorator)
+    return decorators
+
+
 @lru_cache(maxsize=1024)
 def unimplemented_abstract_methods(
-    node: nodes.ClassDef,
-    is_abstract_cb: Callable[[nodes.FunctionDef], bool] | None = None,
+    node: nodes.ClassDef, is_abstract_cb: nodes.FunctionDef | None = None
 ) -> dict[str, nodes.FunctionDef]:
     """Get the unimplemented abstract methods for the given *node*.
 
@@ -1011,15 +1004,14 @@ def find_except_wrapper_node_in_scope(
 ) -> nodes.ExceptHandler | None:
     """Return the ExceptHandler in which the node is, without going out of scope."""
     for current in node.node_ancestors():
-        match current:
-            case nodes.LocalsDictNodeNG():
-                # If we're inside a function/class definition, we don't want to keep checking
-                # higher ancestors for `except` clauses, because if these exist, it means our
-                # function/class was defined in an `except` clause, rather than the current code
-                # actually running in an `except` clause.
-                return None
-            case nodes.ExceptHandler():
-                return current
+        if isinstance(current, astroid.scoped_nodes.LocalsDictNodeNG):
+            # If we're inside a function/class definition, we don't want to keep checking
+            # higher ancestors for `except` clauses, because if these exist, it means our
+            # function/class was defined in an `except` clause, rather than the current code
+            # actually running in an `except` clause.
+            return None
+        if isinstance(current, nodes.ExceptHandler):
+            return current
     return None
 
 
@@ -1090,18 +1082,18 @@ def _suppresses_exception(
     if not isinstance(exception, str):
         exception = exception.__name__
     for arg in call.args:
-        match inferred := safe_infer(arg):
-            case nodes.ClassDef():
-                if inferred.name == exception:
+        inferred = safe_infer(arg)
+        if isinstance(inferred, nodes.ClassDef):
+            if inferred.name == exception:
+                return True
+        elif isinstance(inferred, nodes.Tuple):
+            for elt in inferred.elts:
+                inferred_elt = safe_infer(elt)
+                if (
+                    isinstance(inferred_elt, nodes.ClassDef)
+                    and inferred_elt.name == exception
+                ):
                     return True
-            case nodes.Tuple():
-                for elt in inferred.elts:
-                    inferred_elt = safe_infer(elt)
-                    if (
-                        isinstance(inferred_elt, nodes.ClassDef)
-                        and inferred_elt.name == exception
-                    ):
-                        return True
     return False
 
 
@@ -1172,14 +1164,9 @@ def class_is_abstract(node: nodes.ClassDef) -> bool:
         if meta.name == "ABCMeta" and meta.root().name in ABC_MODULES:
             return True
 
-    # As well as direct abc.ABC inheritance
-    for base in node.bases:
-        inferred_base = safe_infer(base)
-        if (
-            isinstance(inferred_base, nodes.ClassDef)
-            and inferred_base.root().name in ABC_MODULES
-            and inferred_base.name == "ABC"
-        ):
+    for ancestor in node.ancestors():
+        if ancestor.name == "ABC" and ancestor.root().name in ABC_MODULES:
+            # abc.ABC inheritance
             return True
 
     for method in node.methods():
@@ -1278,28 +1265,32 @@ def is_inside_abstract_class(node: nodes.NodeNG) -> bool:
 def _supports_protocol(
     value: nodes.NodeNG, protocol_callback: Callable[[nodes.NodeNG], bool]
 ) -> bool:
-    match value:
-        case nodes.ClassDef():
-            if not has_known_bases(value):
+    if isinstance(value, nodes.ClassDef):
+        if not has_known_bases(value):
+            return True
+        # classobj can only be iterable if it has an iterable metaclass
+        meta = value.metaclass()
+        if meta is not None:
+            if protocol_callback(meta):
                 return True
-            # classobj can only be iterable if it has an iterable metaclass
-            meta = value.metaclass()
-            if meta is not None:
-                if protocol_callback(meta):
-                    return True
-        case astroid.BaseInstance():
-            if not has_known_bases(value):
-                return True
-            if value.has_dynamic_getattr():
-                return True
-            if protocol_callback(value):
-                return True
-
-        case nodes.ComprehensionScope():
+    if isinstance(value, astroid.BaseInstance):
+        if not has_known_bases(value):
+            return True
+        if value.has_dynamic_getattr():
+            return True
+        if protocol_callback(value):
             return True
 
-        case bases.Proxy(_proxied=astroid.BaseInstance() as p) if has_known_bases(p):
-            return protocol_callback(p)
+    if isinstance(value, nodes.ComprehensionScope):
+        return True
+
+    if (
+        isinstance(value, astroid.bases.Proxy)
+        and isinstance(value._proxied, astroid.BaseInstance)
+        and has_known_bases(value._proxied)
+    ):
+        value = value._proxied
+        return protocol_callback(value)
 
     return False
 
@@ -1353,7 +1344,6 @@ def safe_infer(
     context: InferenceContext | None = None,
     *,
     compare_constants: bool = False,
-    compare_constructors: bool = False,
 ) -> InferenceResult | None:
     """Return the inferred value for the given node.
 
@@ -1362,9 +1352,6 @@ def safe_infer(
 
     If compare_constants is True and if multiple constants are inferred,
     unequal inferred values are also considered ambiguous and return None.
-
-    If compare_constructors is True and if multiple classes are inferred,
-    constructors with different signatures are held ambiguous and return None.
     """
     inferred_types: set[str | None] = set()
     try:
@@ -1395,13 +1382,6 @@ def safe_infer(
                 isinstance(inferred, nodes.FunctionDef)
                 and isinstance(value, nodes.FunctionDef)
                 and function_arguments_are_ambiguous(inferred, value)
-            ):
-                return None
-            if (
-                compare_constructors
-                and isinstance(inferred, nodes.ClassDef)
-                and isinstance(value, nodes.ClassDef)
-                and class_constructors_are_ambiguous(inferred, value)
             ):
                 return None
     except astroid.InferenceError:
@@ -1441,29 +1421,15 @@ def function_arguments_are_ambiguous(
         if len(zippable_default[0]) != len(zippable_default[1]):
             return True
         for default1, default2 in zip(*zippable_default):
-            match (default1, default2):
-                case [nodes.Const(), nodes.Const()]:
-                    return default1.value != default2.value  # type: ignore[no-any-return]
-                case [nodes.Name(), nodes.Name()]:
-                    return default1.name != default2.name  # type: ignore[no-any-return]
-                case _:
+            if isinstance(default1, nodes.Const) and isinstance(default2, nodes.Const):
+                if default1.value != default2.value:
                     return True
+            elif isinstance(default1, nodes.Name) and isinstance(default2, nodes.Name):
+                if default1.name != default2.name:
+                    return True
+            else:
+                return True
     return False
-
-
-def class_constructors_are_ambiguous(
-    class1: nodes.ClassDef, class2: nodes.ClassDef
-) -> bool:
-    try:
-        constructor1 = class1.local_attr("__init__")[0]
-        constructor2 = class2.local_attr("__init__")[0]
-    except astroid.NotFoundError:
-        return False
-    if not isinstance(constructor1, nodes.FunctionDef):
-        return False
-    if not isinstance(constructor2, nodes.FunctionDef):
-        return False
-    return function_arguments_are_ambiguous(constructor1, constructor2)
 
 
 def has_known_bases(
@@ -1487,41 +1453,12 @@ def has_known_bases(
     return True
 
 
-def safe_mro(node: nodes.ClassDef | bases.Instance) -> list[nodes.ClassDef]:
-    """Return the MRO of ``node``, or an empty list if it does not have one.
-
-    Duplicate or inconsistent bases leave a class without a usable MRO, and
-    ``mro()`` raises instead of returning one. A caller that only walks the MRO
-    to look something up can treat that as "no ancestors" rather than let the
-    error abort the whole file.
-    """
-    try:
-        # ``Instance`` proxies the call, so it is only typed through ``__getattr__``
-        mro: list[nodes.ClassDef] = node.mro()
-    except astroid.MroError:
-        return []
-    return mro
-
-
-def safe_slots(node: nodes.ClassDef) -> list[nodes.Const] | None:
-    """Return the slots of ``node``, or None if it does not have a usable MRO.
-
-    ``slots()`` walks the MRO internally, so it gives up on exactly the classes
-    ``safe_mro`` has nothing to return for. It raises ``NotImplementedError``
-    rather than the ``MroError`` underneath. A class without a usable MRO gets
-    the same answer as a class that defines no slot at all.
-    """
-    try:
-        return node.slots()  # type: ignore[no-any-return]
-    except NotImplementedError:
-        return None
-
-
 def is_none(node: nodes.NodeNG) -> bool:
-    match node:
-        case None | nodes.Const(value=None) | nodes.Name(value="None"):
-            return True
-    return False
+    return (
+        node is None
+        or (isinstance(node, nodes.Const) and node.value is None)
+        or (isinstance(node, nodes.Name) and node.name == "None")
+    )
 
 
 def node_type(node: nodes.NodeNG) -> SuccessfulInferenceResult | None:
@@ -1547,6 +1484,7 @@ def node_type(node: nodes.NodeNG) -> SuccessfulInferenceResult | None:
 
 def is_registered_in_singledispatch_function(node: nodes.FunctionDef) -> bool:
     """Check if the given function node is a singledispatch function."""
+
     singledispatch_qnames = (
         "functools.singledispatch",
         "singledispatch.singledispatch",
@@ -1559,13 +1497,14 @@ def is_registered_in_singledispatch_function(node: nodes.FunctionDef) -> bool:
     for decorator in decorators:
         # func.register are function calls or register attributes
         # when the function is annotated with types
-        match decorator:
-            case nodes.Call(func=func) | (nodes.Attribute() as func):
-                pass
-            case _:
-                continue
+        if isinstance(decorator, nodes.Call):
+            func = decorator.func
+        elif isinstance(decorator, nodes.Attribute):
+            func = decorator
+        else:
+            continue
 
-        if not (isinstance(func, nodes.Attribute) and func.attrname == "register"):
+        if not isinstance(func, nodes.Attribute) or func.attrname != "register":
             continue
 
         try:
@@ -1582,13 +1521,14 @@ def is_registered_in_singledispatch_function(node: nodes.FunctionDef) -> bool:
 def find_inferred_fn_from_register(node: nodes.NodeNG) -> nodes.FunctionDef | None:
     # func.register are function calls or register attributes
     # when the function is annotated with types
-    match node:
-        case nodes.Call(func=func) | (nodes.Attribute() as func):
-            pass
-        case _:
-            return None
+    if isinstance(node, nodes.Call):
+        func = node.func
+    elif isinstance(node, nodes.Attribute):
+        func = node
+    else:
+        return None
 
-    if not (isinstance(func, nodes.Attribute) and func.attrname == "register"):
+    if not isinstance(func, nodes.Attribute) or func.attrname != "register":
         return None
 
     func_def = safe_infer(func.expr)
@@ -1600,6 +1540,7 @@ def find_inferred_fn_from_register(node: nodes.NodeNG) -> nodes.FunctionDef | No
 
 def is_registered_in_singledispatchmethod_function(node: nodes.FunctionDef) -> bool:
     """Check if the given function node is a singledispatchmethod function."""
+
     singledispatchmethod_qnames = (
         "functools.singledispatchmethod",
         "singledispatch.singledispatchmethod",
@@ -1650,25 +1591,28 @@ def is_node_in_type_annotation_context(node: nodes.NodeNG) -> bool:
     Check for 'AnnAssign', function 'Arguments',
     or part of function return type annotation.
     """
+    # pylint: disable=too-many-boolean-expressions
     current_node, parent_node = node, node.parent
     while True:
-        match parent_node:
-            case nodes.AnnAssign(annotation=ann) if ann == current_node:
-                return True
-            case nodes.Arguments() if current_node in parent_node.get_annotations():
-                return True
-            case nodes.FunctionDef(returns=ret) if ret == current_node:
-                return True
+        if (
+            isinstance(parent_node, nodes.AnnAssign)
+            and parent_node.annotation == current_node
+            or isinstance(parent_node, nodes.Arguments)
+            and current_node
+            in (
+                *parent_node.annotations,
+                *parent_node.posonlyargs_annotations,
+                *parent_node.kwonlyargs_annotations,
+                parent_node.varargannotation,
+                parent_node.kwargannotation,
+            )
+            or isinstance(parent_node, nodes.FunctionDef)
+            and parent_node.returns == current_node
+        ):
+            return True
         current_node, parent_node = parent_node, parent_node.parent
         if isinstance(parent_node, nodes.Module):
             return False
-
-
-def is_node_in_pep695_type_context(node: nodes.NodeNG) -> nodes.NodeNG | None:
-    """Check if node is used in a TypeAlias or as part of a type param."""
-    return get_node_first_ancestor_of_type(
-        node, (nodes.TypeAlias, nodes.TypeVar, nodes.ParamSpec, nodes.TypeVarTuple)
-    )
 
 
 def is_subclass_of(child: nodes.ClassDef, parent: nodes.ClassDef) -> bool:
@@ -1701,20 +1645,6 @@ def is_overload_stub(node: nodes.NodeNG) -> bool:
     return bool(decorators and decorated_with(node, ["typing.overload", "overload"]))
 
 
-def is_in_stub_file(node: nodes.NodeNG) -> bool:
-    """Check if a node comes from a ``.pyi`` stub file.
-
-    A stub declares signatures and leaves every body as ``...``, so checks about
-    what a body does (whether it uses an argument, whether it calls the parent
-    ``__init__``) say nothing about the code the stub describes.
-
-    :param node: Node to check.
-    :returns: True if the node's module was parsed from a ``.pyi`` file.
-    """
-    file = node.root().file
-    return bool(file) and file.endswith(".pyi")
-
-
 def is_protocol_class(cls: nodes.NodeNG) -> bool:
     """Check if the given node represents a protocol class.
 
@@ -1740,10 +1670,11 @@ def is_protocol_class(cls: nodes.NodeNG) -> bool:
 
 def is_call_of_name(node: nodes.NodeNG, name: str) -> bool:
     """Checks if node is a function call with the given name."""
-    match node:
-        case nodes.Call(func=nodes.Name(name=func_name)):
-            return func_name == name  # type: ignore[no-any-return]
-    return False
+    return (
+        isinstance(node, nodes.Call)
+        and isinstance(node.func, nodes.Name)
+        and node.func.name == name
+    )
 
 
 def is_test_condition(
@@ -1751,11 +1682,11 @@ def is_test_condition(
     parent: nodes.NodeNG | None = None,
 ) -> bool:
     """Returns true if the given node is being tested for truthiness."""
-    match parent := parent or node.parent:
-        case nodes.While() | nodes.If() | nodes.IfExp() | nodes.Assert():
-            return node is parent.test or parent.test.parent_of(node)
-        case nodes.Comprehension():
-            return node in parent.ifs
+    parent = parent or node.parent
+    if isinstance(parent, (nodes.While, nodes.If, nodes.IfExp, nodes.Assert)):
+        return node is parent.test or parent.test.parent_of(node)
+    if isinstance(parent, nodes.Comprehension):
+        return node in parent.ifs
     return is_call_of_name(parent, "bool") and parent.parent_of(node)
 
 
@@ -1772,13 +1703,21 @@ def is_attribute_typed_annotation(
     """Test if attribute is typed annotation in current node
     or any base nodes.
     """
-    match node.locals.get(attr_name, [None])[0]:
-        case nodes.AssignName(parent=nodes.AnnAssign()):
-            return True
+    attribute = node.locals.get(attr_name, [None])[0]
+    if (
+        attribute
+        and isinstance(attribute, nodes.AssignName)
+        and isinstance(attribute.parent, nodes.AnnAssign)
+    ):
+        return True
     for base in node.bases:
-        match inferred := safe_infer(base):
-            case nodes.ClassDef() if is_attribute_typed_annotation(inferred, attr_name):
-                return True
+        inferred = safe_infer(base)
+        if (
+            inferred
+            and isinstance(inferred, nodes.ClassDef)
+            and is_attribute_typed_annotation(inferred, attr_name)
+        ):
+            return True
     return False
 
 
@@ -1797,25 +1736,13 @@ def is_assign_name_annotated_with(node: nodes.AssignName, typing_name: str) -> b
     annotation = node.parent.annotation
     if isinstance(annotation, nodes.Subscript):
         annotation = annotation.value
-    match annotation:
-        case nodes.Name(name=n) | nodes.Attribute(attrname=n) if n == typing_name:
-            return True
-    return False
-
-
-def is_assign_name_annotated_with_class_var_typing_name(
-    node: nodes.AssignName, typing_name: str
-) -> bool:
-    if not is_assign_name_annotated_with(node, "ClassVar"):
-        return False
-    annotation = node.parent.annotation
-    if isinstance(annotation, nodes.Subscript):
-        annotation = annotation.slice
-        if isinstance(annotation, nodes.Subscript):
-            annotation = annotation.value
-    match annotation:
-        case nodes.Name(name=n) | nodes.Attribute(attrname=n) if n == typing_name:
-            return True
+    if (
+        isinstance(annotation, nodes.Name)
+        and annotation.name == typing_name
+        or isinstance(annotation, nodes.Attribute)
+        and annotation.attrname == typing_name
+    ):
+        return True
     return False
 
 
@@ -1827,12 +1754,15 @@ def get_iterating_dictionary_name(node: nodes.For | nodes.Comprehension) -> str 
     or a dictionary itself, this returns None.
     """
     # Is it a proper keys call?
-    match node.iter:
-        case nodes.Call(func=nodes.Attribute(attrname="keys")):
-            inferred = safe_infer(node.iter.func)
-            if not isinstance(inferred, astroid.BoundMethod):
-                return None
-            return node.iter.as_string().rpartition(".keys")[0]  # type: ignore[no-any-return]
+    if (
+        isinstance(node.iter, nodes.Call)
+        and isinstance(node.iter.func, nodes.Attribute)
+        and node.iter.func.attrname == "keys"
+    ):
+        inferred = safe_infer(node.iter.func)
+        if not isinstance(inferred, astroid.BoundMethod):
+            return None
+        return node.iter.as_string().rpartition(".keys")[0]  # type: ignore[no-any-return]
 
     # Is it a dictionary?
     if isinstance(node.iter, (nodes.Name, nodes.Attribute)):
@@ -1883,216 +1813,59 @@ def get_import_name(importnode: ImportNode, modname: str | None) -> str | None:
     return modname
 
 
-@lru_cache(maxsize=512)
-def _split_qnames(qnames: tuple[str, ...]) -> tuple[tuple[str, tuple[str, ...]], ...]:
-    """Group qualified names by the module that owns them.
-
-    Grouping is not an optimization: resolving a module is a scope lookup, so
-    members sharing a module have to be asked for together to pay for it once.
-    Cached because a call site passes the same literal names every time.
-    """
-    grouped: dict[str, tuple[str, ...]] = {}
-    for qname in qnames:
-        modname, _, member = qname.rpartition(".")
-        if not modname:
-            raise ValueError(
-                f"{qname!r} is not a qualified name, expected 'module.member'"
-            )
-        grouped[modname] = (*grouped.get(modname, ()), member)
-    return tuple(grouped.items())
-
-
-def is_module_member(node: nodes.NodeNG, *qnames: str) -> bool:
-    """Return True if the node refers to one of the given qualified names.
-
-    However it is spelled: ``module.member`` and the name bound by
-    ``from module import member`` both count, each of them possibly aliased. The
-    module is identified by the import that binds it rather than by the name it
-    is spelled with, so a class or a variable named after it does not pass for
-    it.
-    """
-    if isinstance(node, nodes.Attribute):
-        return any(
-            node.attrname in members and _resolves_to_module(node.expr, modname)
-            for modname, members in _split_qnames(qnames)
-        )
-    if isinstance(node, nodes.Name):
-        return any(
-            _binds_module_member(node, modname, members)
-            for modname, members in _split_qnames(qnames)
-        )
-    return False
-
-
-def _resolves_to_module(expr: nodes.NodeNG, modname: str) -> bool:
-    if isinstance(expr, nodes.Name):
-        # Answer from the binding rather than from inference, which comes up
-        # empty when the ``import`` itself sits inside a guarded block. It also
-        # rejects a class or a variable named after the module, which the
-        # spelling alone cannot tell the module apart from.
-        _, assignments = expr.lookup(expr.name)
-        return any(
-            isinstance(assignment, nodes.Import)
-            and any(
-                # ``import os.path`` binds ``os``, ``import os.path as p`` binds
-                # ``os.path``.
-                (
-                    (real == modname and alias == expr.name)
-                    if alias
-                    else real.partition(".")[0] == modname == expr.name
-                )
-                for real, alias in assignment.names
-            )
-            for assignment in assignments
-        )
-    match safe_infer(expr):
-        case nodes.Module(name=name) if name == modname:
-            return True
-    return False
-
-
-def _binds_module_member(
-    name: nodes.Name, modname: str, members: tuple[str, ...]
-) -> bool:
-    """Whether the name is bound by a ``from modname import <member>``."""
-    _, assignments = name.lookup(name.name)
-    return any(
-        isinstance(assignment, nodes.ImportFrom)
-        # ``from .attr import s`` has the same ``modname`` as ``from attr import s``
-        # but imports a local module. ``level`` is None for an absolute import.
-        and not assignment.level
-        and assignment.modname == modname
-        and any(
-            real in members and (alias or real) == name.name
-            for real, alias in assignment.names
-        )
-        for assignment in assignments
-    )
-
-
 def is_sys_guard(node: nodes.If) -> bool:
     """Return True if IF stmt is a sys.version_info guard.
 
     >>> import sys
-    >>> from typing import Literal
+    >>> if sys.version_info > (3, 8):
+    >>>     from typing import Literal
+    >>> else:
+    >>>     from typing_extensions import Literal
     """
-    tests = [node.test]
-    while tests:
-        test = tests.pop()
-        match test:
-            case nodes.BoolOp():
-                tests.extend(test.values)
-            case nodes.UnaryOp(op="not"):
-                tests.append(test.operand)
-            case nodes.Compare():
-                values = []
-                for operand in [test.left] + [operand for _, operand in test.ops]:
-                    values.append(operand)
-                    match operand:
-                        # Detects ``version_info[:2]`` and ``version_info.major`` but
-                        # not ``version_info[:2][0]``: a compromise between performance
-                        # and what people actually write.
-                        case nodes.Subscript(value=inner) | nodes.Attribute(expr=inner):
-                            values.append(inner)
-                if any(
-                    is_module_member(value, "sys.version_info", "sys.hexversion")
-                    for value in values
-                ):
-                    return True
-            case _:
-                # A bare truthiness guard: only six's version flags qualify.
-                if is_module_member(test, "six.PY2", "six.PY3"):
-                    return True
-    return False
-
-
-def is_platform_guard(node: nodes.If) -> bool:
-    """Return True if IF stmt is a os.name or sys.platform guard.
-
-    These guards split imports by OS/environment; the branches are
-    mutually exclusive so imports inside them cannot be grouped.
-    """
-    match node.test:
-        case nodes.Compare(
-            left=(nodes.Attribute() as attr)
-            | nodes.Subscript(value=nodes.Attribute() as attr)
+    if isinstance(node.test, nodes.Compare):
+        value = node.test.left
+        if isinstance(value, nodes.Subscript):
+            value = value.value
+        if (
+            isinstance(value, nodes.Attribute)
+            and value.as_string() == "sys.version_info"
         ):
-            return attr.as_string() in {"os.name", "sys.platform"}
+            return True
+
     return False
-
-
-def _is_node_in_same_scope(
-    candidate: nodes.NodeNG, node_scope: nodes.LocalsDictNodeNG
-) -> bool:
-    if isinstance(candidate, (nodes.ClassDef, nodes.FunctionDef)):
-        return candidate.parent is not None and candidate.parent.scope() is node_scope
-    return candidate.scope() is node_scope
-
-
-def _is_reassigned_relative_to_current(
-    node: nodes.NodeNG, varname: str, before: bool
-) -> bool:
-    """Check if the given variable name is reassigned in the same scope relative to
-    the current node.
-    """
-    node_scope = (
-        node.parent.scope()
-        if isinstance(node, nodes.Lambda) and node.parent is not None
-        else node.scope()
-    )
-    node_lineno = node.lineno
-    if node_lineno is None:
-        return False
-    for a in node_scope.nodes_of_class(
-        (nodes.AssignName, nodes.ClassDef, nodes.FunctionDef)
-    ):
-        if a.name == varname and a.lineno is not None:
-            if before:
-                if a.lineno < node_lineno:
-                    if _is_node_in_same_scope(a, node_scope):
-                        return True
-            elif a.lineno > node_lineno:
-                if _is_node_in_same_scope(a, node_scope):
-                    return True
-    return False
-
-
-def is_reassigned_before_current(node: nodes.NodeNG, varname: str) -> bool:
-    """Check if the given variable name is reassigned in the same scope before the
-    current node.
-    """
-    return _is_reassigned_relative_to_current(node, varname, before=True)
 
 
 def is_reassigned_after_current(node: nodes.NodeNG, varname: str) -> bool:
     """Check if the given variable name is reassigned in the same scope after the
     current node.
     """
-    return _is_reassigned_relative_to_current(node, varname, before=False)
+    return any(
+        a.name == varname and a.lineno > node.lineno
+        for a in node.scope().nodes_of_class(
+            (nodes.AssignName, nodes.ClassDef, nodes.FunctionDef)
+        )
+    )
 
 
 def is_deleted_after_current(node: nodes.NodeNG, varname: str) -> bool:
     """Check if the given variable name is deleted in the same scope after the current
     node.
     """
-    node_scope = (
-        node.parent.scope()
-        if isinstance(node, nodes.Lambda) and node.parent is not None
-        else node.scope()
-    )
     return any(
         getattr(target, "name", None) == varname and target.lineno > node.lineno
-        for del_node in node_scope.nodes_of_class(nodes.Delete)
+        for del_node in node.scope().nodes_of_class(nodes.Delete)
         for target in del_node.targets
     )
 
 
 def is_function_body_ellipsis(node: nodes.FunctionDef) -> bool:
     """Checks whether a function body only consists of a single Ellipsis."""
-    match node.body:
-        case [nodes.Expr(value=nodes.Const(value=value))]:
-            return value is Ellipsis
-    return False
+    return (
+        len(node.body) == 1
+        and isinstance(node.body[0], nodes.Expr)
+        and isinstance(node.body[0].value, nodes.Const)
+        and node.body[0].value.value == Ellipsis
+    )
 
 
 def is_base_container(node: nodes.NodeNG | None) -> bool:
@@ -2111,18 +1884,20 @@ def is_empty_str_literal(node: nodes.NodeNG | None) -> bool:
 
 def returns_bool(node: nodes.NodeNG) -> bool:
     """Returns true if a node is a nodes.Return that returns a constant boolean."""
-    match node:
-        case nodes.Return(value=nodes.Const(value=bool())):
-            return True
-    return False
+    return (
+        isinstance(node, nodes.Return)
+        and isinstance(node.value, nodes.Const)
+        and isinstance(node.value.value, bool)
+    )
 
 
 def assigned_bool(node: nodes.NodeNG) -> bool:
     """Returns true if a node is a nodes.Assign that returns a constant boolean."""
-    match node:
-        case nodes.Assign(value=nodes.Const(value=bool())):
-            return True
-    return False
+    return (
+        isinstance(node, nodes.Assign)
+        and isinstance(node.value, nodes.Const)
+        and isinstance(node.value.value, bool)
+    )
 
 
 def get_node_first_ancestor_of_type(
@@ -2131,7 +1906,7 @@ def get_node_first_ancestor_of_type(
     """Return the first parent node that is any of the provided types (or None)."""
     for ancestor in node.node_ancestors():
         if isinstance(ancestor, ancestor_type):
-            return ancestor
+            return ancestor  # type: ignore[no-any-return]
     return None
 
 
@@ -2157,40 +1932,61 @@ def in_type_checking_block(node: nodes.NodeNG) -> bool:
     for ancestor in node.node_ancestors():
         if not isinstance(ancestor, nodes.If):
             continue
-        if is_module_member(ancestor.test, "typing.TYPE_CHECKING"):
-            return True
-        # A flag standing in for typing's, e.g. `TYPE_CHECKING = False` in the
-        # module itself, which is only ever true for a type checker.
-        if (
-            isinstance(ancestor.test, nodes.Name)
-            and ancestor.test.name == "TYPE_CHECKING"
-        ):
-            match safe_infer(ancestor.test):
-                case nodes.Const(value=False):
-                    return True
+        if isinstance(ancestor.test, nodes.Name):
+            if ancestor.test.name != "TYPE_CHECKING":
+                continue
+            lookup_result = ancestor.test.lookup(ancestor.test.name)[1]
+            if not lookup_result:
+                return False
+            maybe_import_from = lookup_result[0]
+            if (
+                isinstance(maybe_import_from, nodes.ImportFrom)
+                and maybe_import_from.modname == "typing"
+            ):
+                return True
+            inferred = safe_infer(ancestor.test)
+            if isinstance(inferred, nodes.Const) and inferred.value is False:
+                return True
+        elif isinstance(ancestor.test, nodes.Attribute):
+            if ancestor.test.attrname != "TYPE_CHECKING":
+                continue
+            inferred_module = safe_infer(ancestor.test.expr)
+            if (
+                isinstance(inferred_module, nodes.Module)
+                and inferred_module.name == "typing"
+            ):
+                return True
 
     return False
 
 
-# TODO: 5.0: Remove is_typing_member, deprecated in favor of is_module_member.
 def is_typing_member(node: nodes.NodeNG, names_to_check: tuple[str, ...]) -> bool:
     """Check if `node` is a member of the `typing` module and has one of the names from
     `names_to_check`.
-
-    Deprecated: call ``is_module_member(node, "typing.<name>")`` instead.
     """
-    warnings.warn(
-        "is_typing_member has been deprecated. Use "
-        "is_module_member(node, 'typing.<name>') instead. "
-        "It will be removed in pylint 5.0.",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    return is_module_member(node, *(f"typing.{name}" for name in names_to_check))
+    if isinstance(node, nodes.Name):
+        try:
+            import_from = node.lookup(node.name)[1][0]
+        except IndexError:
+            return False
+
+        if isinstance(import_from, nodes.ImportFrom):
+            return (
+                import_from.modname == "typing"
+                and import_from.real_name(node.name) in names_to_check
+            )
+    elif isinstance(node, nodes.Attribute):
+        inferred_module = safe_infer(node.expr)
+        return (
+            isinstance(inferred_module, nodes.Module)
+            and inferred_module.name == "typing"
+            and node.attrname in names_to_check
+        )
+    return False
 
 
 @lru_cache
-def in_for_else_branch(parent: nodes.NodeNG, stmt: Statement) -> bool:
+def in_for_else_branch(parent: nodes.NodeNG, stmt: nodes.Statement) -> bool:
     """Returns True if stmt is inside the else branch for a parent For stmt."""
     return isinstance(parent, nodes.For) and any(
         else_stmt.parent_of(stmt) or else_stmt == stmt for else_stmt in parent.orelse
@@ -2201,28 +1997,26 @@ def find_assigned_names_recursive(
     target: nodes.AssignName | nodes.BaseContainer,
 ) -> Iterator[str]:
     """Yield the names of assignment targets, accounting for nested ones."""
-    match target:
-        case nodes.AssignName():
-            if target.name is not None:
-                yield target.name
-        case nodes.BaseContainer():
-            for elt in target.elts:
-                yield from find_assigned_names_recursive(elt)
+    if isinstance(target, nodes.AssignName):
+        if target.name is not None:
+            yield target.name
+    elif isinstance(target, nodes.BaseContainer):
+        for elt in target.elts:
+            yield from find_assigned_names_recursive(elt)
 
 
 def has_starred_node_recursive(
-    node: nodes.For | nodes.Comprehension | nodes.Set | nodes.Starred,
+    node: nodes.For | nodes.Comprehension | nodes.Set,
 ) -> Iterator[bool]:
     """Yield ``True`` if a Starred node is found recursively."""
-    match node:
-        case nodes.Starred():
-            yield True
-        case nodes.Set():
-            for elt in node.elts:
-                yield from has_starred_node_recursive(elt)
-        case nodes.For() | nodes.Comprehension():
-            for elt in node.iter.elts:
-                yield from has_starred_node_recursive(elt)
+    if isinstance(node, nodes.Starred):
+        yield True
+    elif isinstance(node, nodes.Set):
+        for elt in node.elts:
+            yield from has_starred_node_recursive(elt)
+    elif isinstance(node, (nodes.For, nodes.Comprehension)):
+        for elt in node.iter.elts:
+            yield from has_starred_node_recursive(elt)
 
 
 def is_hashable(node: nodes.NodeNG) -> bool:
@@ -2247,36 +2041,17 @@ def is_hashable(node: nodes.NodeNG) -> bool:
         return True
 
 
-def subscript_chain_is_equal(left: nodes.Subscript, right: nodes.Subscript) -> bool:
-    while isinstance(left, nodes.Subscript) and isinstance(right, nodes.Subscript):
-        try:
-            if (
-                get_subscript_const_value(left).value
-                != get_subscript_const_value(right).value
-            ):
-                return False
-
-            left = left.value
-            right = right.value
-        except InferredTypeError:
-            return False
-
-    return left.as_string() == right.as_string()  # type: ignore[no-any-return]
-
-
 def _is_target_name_in_binop_side(
     target: nodes.AssignName | nodes.AssignAttr, side: nodes.NodeNG | None
 ) -> bool:
     """Determine whether the target name-like node is referenced in the side node."""
-    match (side, target):
-        case [nodes.Name(), nodes.AssignName()]:
+    if isinstance(side, nodes.Name):
+        if isinstance(target, nodes.AssignName):
             return target.name == side.name  # type: ignore[no-any-return]
-        case [nodes.Attribute(), nodes.AssignAttr()]:
-            return target.as_string() == side.as_string()  # type: ignore[no-any-return]
-        case [nodes.Subscript(), nodes.Subscript()]:
-            return subscript_chain_is_equal(target, side)
-        case _:
-            return False
+        return False
+    if isinstance(side, nodes.Attribute) and isinstance(target, nodes.AssignAttr):
+        return target.as_string() == side.as_string()  # type: ignore[no-any-return]
+    return False
 
 
 def is_augmented_assign(node: nodes.Assign) -> tuple[bool, str]:
@@ -2290,7 +2065,7 @@ def is_augmented_assign(node: nodes.Assign) -> tuple[bool, str]:
     binop = node.value
     target = node.targets[0]
 
-    if not isinstance(target, (nodes.AssignName, nodes.AssignAttr, nodes.Subscript)):
+    if not isinstance(target, (nodes.AssignName, nodes.AssignAttr)):
         return False, ""
 
     # We don't want to catch x = "1" + x or x = "%s" % x
@@ -2310,16 +2085,11 @@ def is_augmented_assign(node: nodes.Assign) -> tuple[bool, str]:
         binop.op in COMMUTATIVE_OPERATORS
         and _is_target_name_in_binop_side(target, binop.right)
     ):
-        if isinstance(binop.left, nodes.Const):
-            # This bizarrely became necessary after an unrelated call to igetattr().
-            # Seems like a code smell uncovered in #10212.
-            # tuple(node.frame().igetattr(node.name))
-            inferred_left = binop.left
-        else:
-            inferred_left = safe_infer(binop.left)
-        match inferred_left:
-            case nodes.Const(value=int()):
-                return True, binop.op
+        inferred_left = safe_infer(binop.left)
+        if isinstance(inferred_left, nodes.Const) and isinstance(
+            inferred_left.value, int
+        ):
+            return True, binop.op
         return False, ""
     return False, ""
 
@@ -2357,69 +2127,25 @@ def is_singleton_const(node: nodes.NodeNG) -> bool:
     )
 
 
-def _is_in_lambda_body(node: nodes.NodeNG) -> bool:
-    """Return whether ``node`` only runs when an enclosing lambda is called.
-
-    Default values run when the lambda is created, so a node in the defaults
-    of a lambda only counts if that lambda is itself inside a lambda body.
-    """
-    expression_ancestors = itertools.takewhile(
-        lambda ancestor: not ancestor.is_statement, node.node_ancestors()
-    )
-    return any(
-        isinstance(parent, nodes.Lambda) and child is parent.body
-        for child, parent in itertools.pairwise(
-            itertools.chain((node,), expression_ancestors)
-        )
-    )
-
-
 def is_terminating_func(node: nodes.Call) -> bool:
-    """Detect call to exit(), quit(), os._exit(), sys.exit(), or
-    functions annotated with `typing.NoReturn` or `typing.Never`.
-    """
-    if not isinstance(node.func, (nodes.Attribute, nodes.Name)) or _is_in_lambda_body(
-        node
+    """Detect call to exit(), quit(), os._exit(), or sys.exit()."""
+    if (
+        not isinstance(node.func, nodes.Attribute)
+        and not (isinstance(node.func, nodes.Name))
+        or isinstance(node.parent, nodes.Lambda)
     ):
         return False
-    try:
-        inferred_funcs = list(node.func.infer())
-    except (StopIteration, astroid.InferenceError):
-        return False
 
-    for inferred in inferred_funcs:
-        if isinstance(inferred, nodes.ClassDef):
-            # Instantiating a class never terminates, even if the class is
-            # ``_sitebuiltins.Quitter`` (``exit``/``quit`` are instances of it).
-            continue
-        if hasattr(inferred, "qname") and inferred.qname() in TERMINATING_FUNCS_QNAMES:
-            return True
-        match inferred:
-            case astroid.BoundMethod(_proxied=astroid.UnboundMethod(_proxied=p)):
-                # Unwrap to get the actual function node object
-                inferred = p
-        if is_overload_stub(inferred):
-            continue
-        if (  # pylint: disable=too-many-boolean-expressions
-            isinstance(inferred, nodes.FunctionDef)
-            and (
-                not isinstance(inferred, nodes.AsyncFunctionDef)
-                or isinstance(node.parent, nodes.Await)
-            )
-            and isinstance(inferred.returns, (nodes.Name, nodes.Attribute))
-            and (inferred_func := safe_infer(inferred.returns))
-            and hasattr(inferred_func, "qname")
-            and inferred_func.qname()
-            in (
-                *TYPING_NEVER,
-                *TYPING_NORETURN,
-                # In Python 3.7 - 3.8, NoReturn is alias of '_SpecialForm'
-                # "typing._SpecialForm",
-                # But 'typing.Any' also inherits _SpecialForm
-                # See #9751
-            )
-        ):
-            return True
+    try:
+        for inferred in node.func.infer():
+            if (
+                hasattr(inferred, "qname")
+                and inferred.qname() in TERMINATING_FUNCS_QNAMES
+            ):
+                return True
+    except (StopIteration, astroid.InferenceError):
+        pass
+
     return False
 
 
@@ -2458,34 +2184,33 @@ def get_inverse_comparator(op: str) -> str:
 def not_condition_as_string(
     test_node: nodes.Compare | nodes.Name | nodes.UnaryOp | nodes.BoolOp | nodes.BinOp,
 ) -> str:
-    match test_node:
-        case nodes.UnaryOp():
-            return test_node.operand.as_string()  # type: ignore[no-any-return]
-        case nodes.BoolOp():
-            return f"not ({test_node.as_string()})"
-        case nodes.Compare():
-            lhs = test_node.left
-            ops, rhs = test_node.ops[0]
-            lower_priority_expressions = (
-                nodes.Lambda,
-                nodes.UnaryOp,
-                nodes.BoolOp,
-                nodes.IfExp,
-                nodes.NamedExpr,
-            )
-            lhs = (
-                f"({lhs.as_string()})"
-                if isinstance(lhs, lower_priority_expressions)
-                else lhs.as_string()
-            )
-            rhs = (
-                f"({rhs.as_string()})"
-                if isinstance(rhs, lower_priority_expressions)
-                else rhs.as_string()
-            )
-            return f"{lhs} {get_inverse_comparator(ops)} {rhs}"
-        case _:
-            return f"not {test_node.as_string()}"
+    msg = f"not {test_node.as_string()}"
+    if isinstance(test_node, nodes.UnaryOp):
+        msg = test_node.operand.as_string()
+    elif isinstance(test_node, nodes.BoolOp):
+        msg = f"not ({test_node.as_string()})"
+    elif isinstance(test_node, nodes.Compare):
+        lhs = test_node.left
+        ops, rhs = test_node.ops[0]
+        lower_priority_expressions = (
+            nodes.Lambda,
+            nodes.UnaryOp,
+            nodes.BoolOp,
+            nodes.IfExp,
+            nodes.NamedExpr,
+        )
+        lhs = (
+            f"({lhs.as_string()})"
+            if isinstance(lhs, lower_priority_expressions)
+            else lhs.as_string()
+        )
+        rhs = (
+            f"({rhs.as_string()})"
+            if isinstance(rhs, lower_priority_expressions)
+            else rhs.as_string()
+        )
+        msg = f"{lhs} {get_inverse_comparator(ops)} {rhs}"
+    return msg
 
 
 @lru_cache(maxsize=1000)
@@ -2508,39 +2233,16 @@ def overridden_method(
     return None  # pragma: no cover
 
 
-def is_enum_member(node: nodes.AssignName) -> bool:
-    """Return `True` if `node` is an Enum member (is an item of the
-    `__members__` container).
-    """
-    frame = node.frame()
-    if (
-        not isinstance(frame, nodes.ClassDef)
-        or not frame.is_subtype_of("enum.Enum")
-        or frame.root().qname() == "enum"
-    ):
-        return False
-
-    members = frame.locals.get("__members__")
-    # A dataclass is one known case for when `members` can be `None`
-    if members is None:
-        return False
-    return node.name in [name_obj.name for value, name_obj in members[0].items]
-
-
-def truncated_dict_suggestion(elements: Iterable[str]) -> str:
-    """Build a truncated dict literal suggestion from string elements.
-
-    Collects elements until the joined string exceeds 64 chars, then
-    appends ``', ... '`` to signal truncation.  Used by both
-    ``dict-init-mutate`` and ``use-dict-literal`` checkers.
-
-    Accepts an iterator so callers can avoid materializing a full list
-    when the dict is large.
-    """
-    kept: list[str] = []
-    for element in elements:
-        if kept and len(", ".join(kept)) >= 64:
-            break
-        kept.append(element)
-    suggestion = ", ".join(kept)
-    return f"{{{suggestion}{', ... ' if len(suggestion) > 64 else ''}}}"
+def clear_lru_caches() -> None:
+    """Clear caches holding references to AST nodes."""
+    caches_holding_node_references: list[_lru_cache_wrapper[Any]] = [
+        class_is_abstract,
+        in_for_else_branch,
+        infer_all,
+        is_overload_stub,
+        overridden_method,
+        unimplemented_abstract_methods,
+        safe_infer,
+    ]
+    for lru in caches_holding_node_references:
+        lru.cache_clear()

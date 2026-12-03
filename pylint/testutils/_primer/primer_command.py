@@ -7,18 +7,18 @@ from __future__ import annotations
 import abc
 import argparse
 from pathlib import Path
-from typing import TypedDict
+from typing import Dict, TypedDict
 
-from pylint.reporters.json_reporter import JSONMessage
+from pylint.reporters.json_reporter import OldJsonExport
 from pylint.testutils._primer import PackageToLint
 
 
 class PackageData(TypedDict):
     commit: str
-    messages: list[JSONMessage]
+    messages: list[OldJsonExport]
 
 
-PackageMessages = dict[str, PackageData]
+PackageMessages = Dict[str, PackageData]
 
 
 class PrimerCommand:

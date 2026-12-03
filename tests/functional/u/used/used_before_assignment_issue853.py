@@ -9,15 +9,15 @@ def strangeproblem():
 
 
 try:
-    my_int = 1
-    print("MY_INT = %d" % my_int)
+    MY_INT = 1
+    print("MY_INT = %d" % MY_INT)
 finally:
-    my_int = 2
+    MY_INT = 2
 
 try:
     pass
 except:
-    false_positive = 1
-    false_positive  # here pylint claims used-before-assignment
+    FALSE_POSITIVE = 1
+    FALSE_POSITIVE  # here pylint claims used-before-assignment
 finally:
-    false_positive = 2  # this line is needed to reproduce the issue
+    FALSE_POSITIVE = 2  # this line is needed to reproduce the issue

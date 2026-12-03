@@ -84,9 +84,9 @@ class MagicValueChecker(BaseChecker):
 
         operand_value = None
         if const_operands[LEFT_OPERAND] and self._is_magic_value(left_operand):
-            operand_value = left_operand.as_string()
+            operand_value = left_operand.value
         elif const_operands[RIGHT_OPERAND] and self._is_magic_value(right_operand):
-            operand_value = right_operand.as_string()
+            operand_value = right_operand.value
         if operand_value is not None:
             self.add_message(
                 "magic-value-comparison",
@@ -110,7 +110,7 @@ class MagicValueChecker(BaseChecker):
         is_number = regex_match(r"[-+]?\d+(\.0*)?$", parsed_val)
         return float(parsed_val) if is_number else parsed_val
 
-    @utils.only_required_for_messages("magic-value-comparison")
+    @utils.only_required_for_messages("magic-comparison")
     def visit_compare(self, node: nodes.Compare) -> None:
         self._check_constants_comparison(node)
 

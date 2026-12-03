@@ -5,9 +5,9 @@
 from __future__ import annotations
 
 import collections
+import functools
 import sys
 from collections.abc import Sequence, ValuesView
-from functools import cache
 from typing import TYPE_CHECKING
 
 from pylint.exceptions import UnknownMessageError
@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
 
 class MessageDefinitionStore:
+
     """The messages store knows information about every possible message definition but
     has no particular state during analysis.
     """
@@ -58,7 +59,9 @@ class MessageDefinitionStore:
     # and the arguments are relatively small we do not run the
     # risk of creating a large memory leak.
     # See discussion in: https://github.com/pylint-dev/pylint/pull/5673
-    @cache  # pylint: disable=method-cache-max-size-none # noqa: B019
+    @functools.lru_cache(  # pylint: disable=method-cache-max-size-none # noqa: B019
+        maxsize=None
+    )
     def get_message_definitions(self, msgid_or_symbol: str) -> list[MessageDefinition]:
         """Returns the Message definition for either a numeric or symbolic id.
 
@@ -86,10 +89,10 @@ class MessageDefinitionStore:
                     msgids_or_symbol
                 ):
                     print(message_definition.format_help(checkerref=True))
-                    print()
+                    print("")
             except UnknownMessageError as ex:
                 print(ex)
-                print()
+                print("")
                 continue
 
     def list_messages(self) -> None:
@@ -101,7 +104,7 @@ class MessageDefinitionStore:
         print("\nNon-emittable messages with current interpreter:")
         for msg in non_emittable:
             print(msg.format_help(checkerref=False))
-        print()
+        print("")
 
     def find_emittable_messages(
         self,

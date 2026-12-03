@@ -7,29 +7,13 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import astroid
-from astroid import nodes, objects, util
+from astroid import nodes, util
 
 from pylint.checkers.utils import decorated_with_property, in_type_checking_block
-from pylint.pyreverse.utils import FilterMixIn, get_annotation_label
-
-if TYPE_CHECKING:
-    from pylint.pyreverse.inspector import Linker
-
-_ClassDefinitionKey = tuple[str | None, str, int | None, int | None]
-
-
-def _class_definition_key(node: nodes.ClassDef) -> _ClassDefinitionKey:
-    """Return a key identifying the class definition ``node`` comes from.
-
-    Some astroid brains (e.g. the one for ``numpy.ndarray``) build a brand-new
-    ``ClassDef`` every time they are inferred, and the attributes of that class can
-    infer to yet another copy of it. These copies are distinct objects built from
-    the same definition, so they have to be recognized as the same class.
-    """
-    return (node.root().file, node.qname(), node.lineno, node.col_offset)
+from pylint.pyreverse.utils import FilterMixIn
 
 
 class Figure:
@@ -98,16 +82,14 @@ class ClassDiagram(Figure, FilterMixIn):
 
     TYPE = "class"
 
-    def __init__(self, title: str, mode: str, linker: Linker) -> None:
+    def __init__(self, title: str, mode: str) -> None:
         FilterMixIn.__init__(self, mode)
         Figure.__init__(self)
         self.title = title
-        self.linker = linker
         # TODO: Specify 'Any' after refactor of `DiagramEntity`
         self.objects: list[Any] = []
         self.relationships: dict[str, list[Relationship]] = {}
         self._nodes: dict[nodes.NodeNG, DiagramEntity] = {}
-        self._class_definitions: dict[_ClassDefinitionKey, DiagramEntity] = {}
 
     def get_relationships(self, role: str) -> Iterable[Relationship]:
         # sorted to get predictable (hence testable) results
@@ -139,41 +121,21 @@ class ClassDiagram(Figure, FilterMixIn):
     def get_attrs(self, node: nodes.ClassDef) -> list[str]:
         """Return visible attributes, possibly with class name."""
         attrs = []
-        info = self.linker.class_info[node]
-
-        # Collect functions decorated with @property
-        properties = {
-            local_name: local_node
-            for local_name, local_node in node.items()
-            if isinstance(local_node, nodes.FunctionDef)
-            and decorated_with_property(local_node)
-        }
-
-        # Add instance attributes to properties
-        for attr_name, attr_type in list(info.locals_type.items()) + list(
-            info.instance_attrs_type.items()
+        properties = [
+            (n, m)
+            for n, m in node.items()
+            if isinstance(m, nodes.FunctionDef) and decorated_with_property(m)
+        ]
+        for node_name, associated_nodes in (
+            list(node.instance_attrs_type.items())
+            + list(node.locals_type.items())
+            + properties
         ):
-            if attr_name not in properties:
-                properties[attr_name] = attr_type
-
-        for node_name, associated_nodes in properties.items():
             if not self.show_attr(node_name):
                 continue
-
-            # Handle property methods differently to correctly extract return type
-            if isinstance(
-                associated_nodes, nodes.FunctionDef
-            ) and decorated_with_property(associated_nodes):
-                if associated_nodes.returns:
-                    type_annotation = get_annotation_label(associated_nodes.returns)
-                    node_name = f"{node_name} : {type_annotation}"
-
-            # Handle regular attributes
-            else:
-                names = self.class_names(associated_nodes)
-                if names:
-                    node_name = f"{node_name} : {', '.join(names)}"
-
+            names = self.class_names(associated_nodes)
+            if names:
+                node_name = f"{node_name} : {', '.join(names)}"
             attrs.append(node_name)
         return sorted(attrs)
 
@@ -183,7 +145,7 @@ class ClassDiagram(Figure, FilterMixIn):
             m
             for m in node.values()
             if isinstance(m, nodes.FunctionDef)
-            and not isinstance(m, objects.Property)
+            and not isinstance(m, astroid.objects.Property)
             and not decorated_with_property(m)
             and self.show_attr(m.name)
         ]
@@ -194,7 +156,6 @@ class ClassDiagram(Figure, FilterMixIn):
         assert node not in self._nodes
         ent = ClassEntity(title, node)
         self._nodes[node] = ent
-        self._class_definitions.setdefault(_class_definition_key(node), ent)
         self.objects.append(ent)
 
     def class_names(self, nodes_lst: Iterable[nodes.NodeNG]) -> list[str]:
@@ -213,30 +174,15 @@ class ClassDiagram(Figure, FilterMixIn):
                 if node.name not in names:
                     node_name = node.name
                     names.append(node_name)
-        # sorted to get predictable (hence testable) results
-        return sorted(
-            name
-            for name in names
-            if all(name not in other or name == other for other in names)
-        )
+        return names
 
     def has_node(self, node: nodes.NodeNG) -> bool:
         """Return true if the given node is included in the diagram."""
-        try:
-            self.object_from_node(node)
-        except KeyError:
-            return False
-        return True
+        return node in self._nodes
 
     def object_from_node(self, node: nodes.NodeNG) -> DiagramEntity:
-        """Return the diagram object mapped to node.
-
-        A class rebuilt by astroid on each inference maps to the object of the first
-        copy added to the diagram.
-        """
-        if node in self._nodes or not isinstance(node, nodes.ClassDef):
-            return self._nodes[node]
-        return self._class_definitions[_class_definition_key(node)]
+        """Return the diagram object mapped to node."""
+        return self._nodes[node]
 
     def classes(self) -> list[ClassEntity]:
         """Return all class nodes in the diagram."""
@@ -253,11 +199,9 @@ class ClassDiagram(Figure, FilterMixIn):
         """Extract relationships between nodes in the diagram."""
         for obj in self.classes():
             node = obj.node
-            info = self.linker.class_info[node]
             obj.attrs = self.get_attrs(node)
             obj.methods = self.get_methods(node)
             obj.shape = "class"
-
             # inheritance link
             for par_node in node.ancestors(recurs=False):
                 try:
@@ -266,47 +210,23 @@ class ClassDiagram(Figure, FilterMixIn):
                 except KeyError:
                     continue
 
-            # Track processed attributes to avoid duplicates
-            processed_attrs = set()
-
-            # Process in priority order: Composition > Aggregation > Association
-
-            # 1. Composition links (highest priority)
-            for name, values in list(info.compositions_type.items()):
-                if not self.show_attr(name):
-                    continue
-                for value in values:
-                    self.assign_association_relationship(
-                        value, obj, name, "composition"
-                    )
-                    processed_attrs.add(name)
-
-            # 2. Aggregation links (medium priority)
-            for name, values in list(info.aggregations_type.items()):
-                if not self.show_attr(name) or name in processed_attrs:
-                    continue
+            # associations & aggregations links
+            for name, values in list(node.aggregations_type.items()):
                 for value in values:
                     self.assign_association_relationship(
                         value, obj, name, "aggregation"
                     )
-                    processed_attrs.add(name)
 
-            # 3. Association links (lowest priority)
-            associations = info.associations_type.copy()
-            for name, values in info.locals_type.items():
-                if name not in associations:
-                    associations[name] = values
-
-            for name, values in associations.items():
-                if not self.show_attr(name) or name in processed_attrs:
-                    continue
+            for name, values in list(node.associations_type.items()) + list(
+                node.locals_type.items()
+            ):
                 for value in values:
                     self.assign_association_relationship(
                         value, obj, name, "association"
                     )
 
     def assign_association_relationship(
-        self, value: nodes.NodeNG, obj: ClassEntity, name: str, type_relationship: str
+        self, value: astroid.NodeNG, obj: ClassEntity, name: str, type_relationship: str
     ) -> None:
         if isinstance(value, util.UninferableBase):
             return
@@ -362,15 +282,14 @@ class PackageDiagram(ClassDiagram):
         """Add dependencies created by from-imports."""
         mod_name = node.root().name
         package = self.module(mod_name).node
-        info = self.linker.module_info[package]
 
-        if from_module in info.depends:
+        if from_module in package.depends:
             return
 
         if not in_type_checking_block(node):
-            info.depends.append(from_module)
-        elif from_module not in info.type_depends:
-            info.type_depends.append(from_module)
+            package.depends.append(from_module)
+        elif from_module not in package.type_depends:
+            package.type_depends.append(from_module)
 
     def extract_relationships(self) -> None:
         """Extract relationships between nodes in the diagram."""
@@ -384,16 +303,15 @@ class PackageDiagram(ClassDiagram):
                 continue
         for package_obj in self.modules():
             package_obj.shape = "package"
-            info = self.linker.module_info[package_obj.node]
             # dependencies
-            for dep_name in info.depends:
+            for dep_name in package_obj.node.depends:
                 try:
                     dep = self.get_module(dep_name, package_obj.node)
                 except KeyError:
                     continue
                 self.add_relationship(package_obj, dep, "depends")
 
-            for dep_name in info.type_depends:
+            for dep_name in package_obj.node.type_depends:
                 try:
                     dep = self.get_module(dep_name, package_obj.node)
                 except KeyError:  # pragma: no cover

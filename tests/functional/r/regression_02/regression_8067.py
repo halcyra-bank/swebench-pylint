@@ -2,8 +2,8 @@
 
 # pylint: disable=missing-docstring,too-few-public-methods,disallowed-name
 
-X = slice(42)
-X()  # [not-callable]
+x = slice(42)
+x()  # [not-callable]
 
 
 class Foo:

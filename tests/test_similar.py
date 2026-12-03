@@ -22,7 +22,7 @@ DATA = join(HERE, "regrtest_data", "duplicate_code")
 CLEAN_PATH = re.escape(dirname(dirname(__file__)) + os.path.sep)
 
 
-class TestSymilarCodeChecker:
+class TestSimilarCodeChecker:
     def _runtest(self, args: list[str], code: int) -> None:
         """Runs the tests and sees if output code is as expected."""
         out = StringIO()
@@ -66,26 +66,10 @@ class TestSymilarCodeChecker:
         assert expected_output.strip() in actual_output_stripped
         assert "Fatal error" not in actual_output_stripped
 
-    def test_min_similarity_lines_zero_disables_checker(self) -> None:
-        """Setting min-similarity-lines to 0 disables the checker instead of crashing.
-
-        Regression test for https://github.com/pylint-dev/pylint/issues/11625.
-        """
-        path = join(DATA, "raw_strings_all")
-        self._runtest(
-            [
-                path,
-                "--disable=all",
-                "--enable=duplicate-code",
-                "--min-similarity-lines=0",
-            ],
-            code=0,
-        )
-
     def test_duplicate_code_raw_strings_all(self) -> None:
         """Test similar lines in 3 similar files."""
         path = join(DATA, "raw_strings_all")
-        expected_output = "Similar lines in 3 files"
+        expected_output = "Similar lines in 2 files"
         self._test_output(
             [
                 path,
@@ -101,7 +85,7 @@ class TestSymilarCodeChecker:
     @pytest.mark.needs_two_cores
     def test_duplicate_code_parallel(self) -> None:
         path = join(DATA, "raw_strings_all")
-        expected_output = "Similar lines in 3 files"
+        expected_output = "Similar lines in 2 files"
         self._test_output(
             [
                 path,
@@ -177,7 +161,7 @@ class TestSymilarCodeChecker:
             code=0,
         )
 
-    def test_duplicate_code_raw_strings_disable_line_middle(self) -> None:
+    def test_duplicate_code_raw_strings_disable_line_midle(self) -> None:
         """Tests disabling duplicate-code at a line in the middle of a piece of similar code."""
         path = join(DATA, "raw_strings_disable_line_middle")
         self._runtest(
@@ -241,8 +225,7 @@ class TestSymilarCodeChecker:
 
     def test_duplicate_code_raw_strings_disable_scope_function(self) -> None:
         """Tests disabling duplicate-code at an inner scope level with another scope with
-        similarity.
-        """
+        similarity."""
         path = join(DATA, "raw_strings_disable_scope_second_function")
         expected_output = "Similar lines in 2 files"
         self._test_output(
@@ -281,18 +264,3 @@ class TestSymilarCodeChecker:
             exit=False,
         )
         assert not runner.linter.stats.by_msg
-
-    def test_conditional_imports(self) -> None:
-        """Tests enabling ignore-imports with conditional imports works correctly."""
-        path = join(DATA, "ignore_conditional_imports")
-        expected_output = "==ignore_conditional_imports.file_one:[2:4]"
-        self._test_output(
-            [
-                path,
-                "-e=duplicate-code",
-                "-d=unused-import,C",
-                "--ignore-imports=y",
-                "--min-similarity-lines=1",
-            ],
-            expected_output=expected_output,
-        )

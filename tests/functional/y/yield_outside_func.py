@@ -3,4 +3,4 @@
 
 yield 1  # [yield-outside-function]
 
-lambda_with_yield = lambda: (yield)
+LAMBDA_WITH_YIELD = lambda: (yield)

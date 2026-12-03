@@ -6,10 +6,10 @@
 
 import collections
 
-L = ["a", "b", "c"]
+l = ["a", "b", "c"]
 
 
-class Foo(collections.namedtuple("Foo", [x + "_foo" for x in L])):
+class Foo(collections.namedtuple("Foo", [x + "_foo" for x in l])):
     pass
 
 

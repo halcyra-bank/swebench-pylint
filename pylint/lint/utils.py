@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import contextlib
-import os
 import platform
 import sys
 import traceback
@@ -17,15 +16,14 @@ from pylint.constants import PYLINT_HOME, full_version
 
 
 def prepare_crash_report(ex: Exception, filepath: str, crash_file_path: str) -> Path:
-    issue_template_path = Path(PYLINT_HOME) / datetime.now().strftime(
-        str(crash_file_path)
-    )
-    if issue_template_path.exists():
-        # An earlier crash in the same second already wrote this report
-        return issue_template_path
+    issue_template_path = (
+        Path(PYLINT_HOME) / datetime.now().strftime(str(crash_file_path))
+    ).resolve()
     with open(filepath, encoding="utf8") as f:
         file_content = f.read()
-    template = """\
+    template = ""
+    if not issue_template_path.exists():
+        template = """\
 First, please verify that the bug is not already filled:
 https://github.com/pylint-dev/pylint/issues/
 
@@ -95,7 +93,7 @@ your dependencies in the example.
  -->
 """
     try:
-        with open(issue_template_path, "x", encoding="utf8") as f:
+        with open(issue_template_path, "a", encoding="utf8") as f:
             f.write(template)
     except Exception as exc:  # pylint: disable=broad-except
         print(
@@ -137,6 +135,14 @@ def augmented_sys_path(additional_paths: Sequence[str]) -> Iterator[None]:
         sys.path[:] = original
 
 
-def _is_env_set_and_non_empty(env_var: str) -> bool:
-    """Checks if env_var is set and non-empty."""
-    return bool(os.environ.get(env_var))
+def _is_relative_to(self: Path, *other: Path) -> bool:
+    """Checks if self is relative to other.
+
+    Backport of pathlib.Path.is_relative_to for Python <3.9
+    TODO: py39: Remove this backport and use stdlib function.
+    """
+    try:
+        self.relative_to(*other)
+        return True
+    except ValueError:
+        return False

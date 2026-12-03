@@ -1,8 +1,3 @@
-from typing import Optional, Union
+from typing import Union
 
-
-def forecast(
-    temp: Union[int, float],  # [consider-alternative-union-syntax]
-    unit: Optional[str],  # [consider-alternative-union-syntax]
-) -> None:
-    print(f'Temperature: {temp}{unit or ""}')
+cats: Union[int, str]  # [consider-alternative-union-syntax]

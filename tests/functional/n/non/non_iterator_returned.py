@@ -1,6 +1,6 @@
 """Check non-iterators returned by __iter__ """
 
-# pylint: disable=too-few-public-methods, missing-docstring, consider-using-with, import-error, use-yield-from
+# pylint: disable=too-few-public-methods, missing-docstring, consider-using-with, import-error
 from uninferable import UNINFERABLE
 
 class FirstGoodIterator:

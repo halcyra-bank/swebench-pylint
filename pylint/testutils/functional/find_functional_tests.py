@@ -10,13 +10,10 @@ from pathlib import Path
 
 from pylint.testutils.functional.test_file import FunctionalTestFile
 
-REASONABLY_DISPLAYABLE_VERTICALLY = 40
-"""'Wet finger' number of python files that are reasonable to have in a functional test
-directory.
+REASONABLY_DISPLAYABLE_VERTICALLY = 49
+"""'Wet finger' number of files that are reasonable to display by an IDE.
 
 'Wet finger' as in 'in my settings there are precisely this many'.
-Initially the total number of files then we started counting only the python files to
-avoid moving a lot of files.
 """
 
 IGNORED_PARENT_DIRS = {
@@ -24,9 +21,6 @@ IGNORED_PARENT_DIRS = {
     "ext",
     "regression",
     "regression_02",
-    "regression_03",
-    "regression_04",
-    "used_02",
 }
 """Direct parent directories that should be ignored."""
 
@@ -75,11 +69,9 @@ def _check_functional_tests_structure(
         path: Path, violations: list[tuple[Path, int]]
     ) -> list[Path]:
         """Return directories and files from a directory and handles violations."""
-        files_without_leading_underscore = [
-            p
-            for p in path.iterdir()
-            if not (p.stem.startswith("_") or (p.is_file() and p.suffix != ".py"))
-        ]
+        files_without_leading_underscore = list(
+            p for p in path.iterdir() if not p.stem.startswith("_")
+        )
         if len(files_without_leading_underscore) > max_file_per_directory:
             violations.append((path, len(files_without_leading_underscore)))
         return files_without_leading_underscore
@@ -93,6 +85,7 @@ def _check_functional_tests_structure(
         )
         for _file_or_dir in parent_dir_files:
             if _file_or_dir.is_dir():
+                _files = _get_files_from_dir(_file_or_dir, violations)
                 yield _file_or_dir.resolve()
                 try:
                     yield from walk(_file_or_dir)
@@ -123,7 +116,7 @@ def _check_functional_tests_structure(
             directory_does_not_exists.append((file, possible_dir))
         # Exclude some directories as they follow a different structure
         if (
-            len(file.parent.stem) != 1  # First letter sub-directories
+            not len(file.parent.stem) == 1  # First letter sub-directories
             and file.parent.stem not in IGNORED_PARENT_DIRS
             and file.parent.parent.stem not in IGNORED_PARENT_PARENT_DIRS
         ):

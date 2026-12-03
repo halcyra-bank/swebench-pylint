@@ -3,51 +3,25 @@
 # Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
 
 """Check for use of dictionary mutation after initialization."""
-
 from __future__ import annotations
 
-from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
 from astroid import nodes
 
 from pylint.checkers import BaseChecker
-from pylint.checkers.utils import only_required_for_messages, truncated_dict_suggestion
+from pylint.checkers.utils import only_required_for_messages
 from pylint.interfaces import HIGH
 
 if TYPE_CHECKING:
     from pylint.lint.pylinter import PyLinter
 
 
-def _references_name(name: str, *exprs: nodes.NodeNG | None) -> bool:
-    """Return whether evaluating any of the expressions reads the given name.
-
-    A lambda's body only runs when the lambda is called, so only its default
-    values count.
-    """
-    for expr in exprs:
-        match expr:
-            case None:
-                continue
-            case nodes.Name():
-                if expr.name == name:
-                    return True
-            case nodes.Lambda():
-                if _references_name(
-                    name, *(expr.args.defaults or []), *(expr.args.kw_defaults or [])
-                ):
-                    return True
-            case _:
-                if _references_name(name, *expr.get_children()):
-                    return True
-    return False
-
-
 class DictInitMutateChecker(BaseChecker):
     name = "dict-init-mutate"
     msgs = {
         "C3401": (
-            "Declare all known key/values when initializing the dictionary: %s",
+            "Declare all known key/values when initializing the dictionary.",
             "dict-init-mutate",
             "Dictionaries can be initialized with a single statement "
             "using dictionary literal syntax.",
@@ -61,66 +35,31 @@ class DictInitMutateChecker(BaseChecker):
 
         At this time, detecting nested mutation is not supported.
         """
-        match node:
-            case nodes.Assign(
-                targets=[nodes.AssignName(name=dict_name)],
-                value=nodes.Dict() as dict_node,
-            ):
-                pass
-            case _:
-                return
+        if not isinstance(node.value, nodes.Dict):
+            return
 
-        match node.next_sibling():
-            case nodes.Assign(
-                targets=[nodes.Subscript(value=nodes.Name(name=name), slice=key_node)],
-                value=val_node,
-            ) if name == dict_name and not _references_name(
-                dict_name, key_node, val_node
-            ):
-                suggestion = self._build_suggestion(
-                    dict_name, dict_node, node.next_sibling()
-                )
-                self.add_message(
-                    "dict-init-mutate",
-                    node=node,
-                    args=(suggestion,),
-                    confidence=HIGH,
-                )
+        dict_name = node.targets[0]
+        if len(node.targets) != 1 or not isinstance(dict_name, nodes.AssignName):
+            return
 
-    @staticmethod
-    def _build_suggestion(
-        dict_name: str,
-        dict_node: nodes.Dict,
-        first_mutation: nodes.Assign,
-    ) -> str:
-        """Build a suggested dictionary literal from the init and subsequent
-        mutations.
-        """
+        first_sibling = node.next_sibling()
+        if (
+            not first_sibling
+            or not isinstance(first_sibling, nodes.Assign)
+            or len(first_sibling.targets) != 1
+        ):
+            return
 
-        def _items() -> Iterator[str]:
-            # Existing items from the dict literal
-            for key, value in dict_node.items:
-                if key is not None:
-                    yield f"{key.as_string()}: {value.as_string()}"
+        sibling_target = first_sibling.targets[0]
+        if not isinstance(sibling_target, nodes.Subscript):
+            return
 
-            # Items from consecutive subscript assignments
-            sibling: nodes.NodeNG | None = first_mutation
-            while sibling is not None:
-                match sibling:
-                    case nodes.Assign(
-                        targets=[
-                            nodes.Subscript(value=nodes.Name(name=name), slice=key_node)
-                        ],
-                        value=val_node,
-                    ) if name == dict_name and not _references_name(
-                        dict_name, key_node, val_node
-                    ):
-                        yield f"{key_node.as_string()}: {val_node.as_string()}"
-                    case _:
-                        break
-                sibling = sibling.next_sibling()
+        sibling_name = sibling_target.value
+        if not isinstance(sibling_name, nodes.Name):
+            return
 
-        return f"{dict_name} = {truncated_dict_suggestion(_items())}"
+        if sibling_name.name == dict_name.name:
+            self.add_message("dict-init-mutate", node=node, confidence=HIGH)
 
 
 def register(linter: PyLinter) -> None:

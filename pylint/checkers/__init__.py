@@ -110,18 +110,17 @@ def table_lines_from_stats(
                 ("error", "NC"),
             ]
 
-    # pylint: disable=possibly-used-before-assignment
     for index, value in enumerate(new):
         new_value = value[1]
         old_value = old[index][1]
         diff_str = (
             diff_string(old_value, new_value)
-            if isinstance(old_value, (int, float))
-            else "NC"
+            if isinstance(old_value, float)
+            else old_value
         )
         new_str = f"{new_value:.3f}" if isinstance(new_value, float) else str(new_value)
         old_str = f"{old_value:.3f}" if isinstance(old_value, float) else str(old_value)
-        lines.extend((value[0].replace("_", " "), new_str, old_str, diff_str))
+        lines.extend((value[0].replace("_", " "), new_str, old_str, diff_str))  # type: ignore[arg-type]
     return lines
 
 
@@ -132,9 +131,9 @@ def initialize(linter: PyLinter) -> None:
 
 __all__ = [
     "BaseChecker",
-    "BaseRawFileChecker",
     "BaseTokenChecker",
-    "DeprecatedMixin",
+    "BaseRawFileChecker",
     "initialize",
+    "DeprecatedMixin",
     "register_plugins",
 ]

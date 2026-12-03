@@ -1,6 +1,6 @@
 # pylint: disable=missing-docstring,redefined-builtin, consider-using-f-string, unnecessary-direct-lambda-call, broad-exception-raised
 
-from typing import Never, NoReturn
+from typing import NoReturn
 
 
 def do_stuff(some_random_list):
@@ -31,13 +31,13 @@ for note in __revision__:
     note.something()
 for line in __revision__:
     for note in line:
-        a = note.anotherthing()
+        A = note.anotherthing()
 
 
 for x in []:
     pass
 for x in range(3):
-    var5 = (lambda: x)()
+    VAR5 = (lambda: x)()
 
 
 def do_stuff_with_a_list():
@@ -140,17 +140,17 @@ def for_else_no_return(iterable):
         print(thing)
 
 
-LIST = []
-LIST2 = [1, 2, 3]
+lst = []
+lst2 = [1, 2, 3]
 
-for item in LIST:
+for item in lst:
     pass
 
-BIGGER = [
+bigger = [
     [
-        x for x in LIST2 if x > item
+        x for x in lst2 if x > item
     ]
-    for item in LIST
+    for item in lst
 ]
 
 
@@ -166,7 +166,7 @@ def lambda_in_first_of_two_loops():
 
 
 def variable_name_assigned_in_body_of_second_loop():
-    for alias in tuple(BIGGER):
+    for alias in tuple(bigger):
         continue
     for _ in range(3):
         alias = True
@@ -194,17 +194,3 @@ def find_even_number(container):
         if something % 2 == 0:
             break
     return something  # [undefined-loop-variable]
-
-
-def for_else_never(iterable):
-    """Test for-else with Never type."""
-
-    def idontreturn() -> Never:
-        """This function never returns."""
-
-    while True:
-        for thing in iterable:
-            break
-        else:
-            idontreturn()
-        print(thing)

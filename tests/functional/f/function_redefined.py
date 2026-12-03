@@ -80,7 +80,7 @@ def dummy_func():
     """First dummy function"""
     pass
 
-def dummy_func2():
+def dummy_func():
     """Second dummy function, don't emit function-redefined message
     because of the dummy name"""
     pass
