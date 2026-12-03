@@ -396,6 +396,9 @@ class Similar:
         """compute similarities in appended files"""
         no_duplicates: Dict[int, List[Set[LinesChunkLimits_T]]] = defaultdict(list)
 
+        if self.min_lines == 0:
+            return []
+
         for commonality in self._iter_sims():
             num = commonality.cmn_lines_nb
             lineset1 = commonality.fst_lset
