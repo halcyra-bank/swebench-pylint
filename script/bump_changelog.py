@@ -1,199 +1,162 @@
-# Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# ORIGINAL here: https://github.com/PyCQA/astroid/blob/main/script/bump_changelog.py
+# DO NOT MODIFY DIRECTLY
 
-"""This script updates towncrier.toml and creates a new newsfile and intermediate
-folders if necessary.
 """
-
-from __future__ import annotations
-
+This script permits to upgrade the changelog in astroid or pylint when releasing a version.
+"""
+# pylint: disable=logging-fstring-interpolation
 import argparse
-import re
+import enum
+import logging
+from datetime import datetime
 from pathlib import Path
-from subprocess import check_call
+from typing import List
 
-NEWSFILE_PATTERN = re.compile(r"doc/whatsnew/\d/\d.\d+/index\.rst")
-NEWSFILE_PATH = "doc/whatsnew/{major}/{major}.{minor}/index.rst"
-TOWNCRIER_CONFIG_FILE = Path("towncrier.toml")
-# 'major.minor.patch' followed by an optional pre-release suffix, written either the
-# semantic versioning way ('4.1.0-dev0') or the PEP 440 one ('3.3.5a0'). Pylint has
-# used both.
-VERSION_PATTERN = (
-    r"(?P<major>0|[1-9]\d*)\.(?P<minor>0|[1-9]\d*)\.(?P<patch>0|[1-9]\d*)"
-    r"(?P<suffix>-?[a-zA-Z][0-9a-zA-Z.-]*)?"
-)
-NEW_VERSION_PATTERN = re.compile(rf"^{VERSION_PATTERN}$")
-# Between releases towncrier.toml holds a pre-release version, so the suffix has to
-# be part of the pattern. Matching only 'major.minor.patch' left the version
-# untouched, and towncrier then titled the new section with the stale version.
-TOWNCRIER_VERSION_PATTERN = re.compile(rf"version = \"{VERSION_PATTERN}\"")
-# The issues a fragment refers to, like 'Closes #123', possibly in the astroid repository
-ISSUE_PATTERN = re.compile(r"(?<![\w`/#<])(pylint-dev/astroid)?#(\d+)\b")
+DEFAULT_CHANGELOG_PATH = Path("ChangeLog")
 
-NEWSFILE_CONTENT_TEMPLATE = """
-***************************
- What's New in Pylint {major}.{minor}
-***************************
-
-.. toctree::
-   :maxdepth: 2
-
-:Release:{major}.{minor}
-:Date: TBA
-
-Summary -- Release highlights
-=============================
-
-
-.. towncrier release notes start
-"""
-
-WHATSNEW_INDEX = Path("doc/whatsnew/index.rst")
-MAJOR_INDEX_CONTENT_TEMPLATE = """{major}.x
-{underline}
-
-This is the full list of change in pylint {major}.x minors, by categories.
-
-.. toctree::
-   :maxdepth: 2
-
-   {major}.{minor}/index
-"""
+RELEASE_DATE_TEXT = "Release date: TBA"
+WHATS_NEW_TEXT = "What's New in Pylint"
+TODAY = datetime.now()
+FULL_WHATS_NEW_TEXT = WHATS_NEW_TEXT + " {version}?"
+NEW_RELEASE_DATE_MESSAGE = f"Release date: {TODAY.strftime('%Y-%m-%d')}"
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("version", help="The new version to set")
+    parser = argparse.ArgumentParser(__doc__)
+    parser.add_argument("version", help="The version we want to release")
     parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="Just show what would be done, don't write anything",
+        "-v", "--verbose", action="store_true", default=False, help="Logging or not"
     )
     args = parser.parse_args()
-
+    if args.verbose:
+        logging.basicConfig(level=logging.DEBUG)
+    logging.debug(f"Launching bump_changelog with args: {args}")
     if "dev" in args.version:
-        print("'-devXY' will be cut from version in towncrier.toml")
-    match = NEW_VERSION_PATTERN.match(args.version)
-    if not match:
-        print(
-            "Fatal error - new version did not match the "
-            "expected format (major.minor.patch[suffix]). Abort!"
-        )
         return
-    major, minor, patch = match["major"], match["minor"], match["patch"]
-    suffix = match["suffix"]
-    new_version = f"{major}.{minor}.{patch}"
-
-    new_newsfile = NEWSFILE_PATH.format(major=major, minor=minor)
-    create_new_newsfile_if_necessary(new_newsfile, major, minor, args.dry_run)
-    patch_towncrier_toml(new_newsfile, new_version, args.dry_run)
-    build_changelog(suffix, args.dry_run)
-    if not suffix and not args.dry_run:
-        link_issues(Path(new_newsfile), new_version)
+    with open(DEFAULT_CHANGELOG_PATH, encoding="utf-8") as f:
+        content = f.read()
+    content = transform_content(content, args.version)
+    with open(DEFAULT_CHANGELOG_PATH, "w", encoding="utf-8") as f:
+        f.write(content)
 
 
-def create_new_newsfile_if_necessary(
-    new_newsfile: str, major: str, minor: str, dry_run: bool
-) -> None:
-    new_newsfile_path = Path(new_newsfile)
-    if new_newsfile_path.exists():
-        return
+class VersionType(enum.Enum):
+    MAJOR = 0
+    MINOR = 1
+    PATCH = 2
 
-    # create new file and add boiler plate content
-    if dry_run:
-        print(
-            f"Dry run enabled - would create file {new_newsfile} "
-            "and intermediate folders"
-        )
-        return
 
-    print("Creating new newsfile:", new_newsfile)
-    new_newsfile_path.parent.mkdir(parents=True, exist_ok=True)
-    new_newsfile_path.touch()
-    new_newsfile_path.write_text(
-        NEWSFILE_CONTENT_TEMPLATE.format(major=major, minor=minor),
-        encoding="utf8",
+def get_next_version(version: str, version_type: VersionType) -> str:
+    new_version = version.split(".")
+    part_to_increase = new_version[version_type.value]
+    if "-" in part_to_increase:
+        part_to_increase = part_to_increase.split("-")[0]
+    for i in range(version_type.value, 3):
+        new_version[i] = "0"
+    new_version[version_type.value] = str(int(part_to_increase) + 1)
+    return ".".join(new_version)
+
+
+def get_next_versions(version: str, version_type: VersionType) -> List[str]:
+
+    if version_type == VersionType.PATCH:
+        # "2.6.1" => ["2.6.2"]
+        return [get_next_version(version, VersionType.PATCH)]
+    if version_type == VersionType.MINOR:
+        # "2.6.0" => ["2.7.0", "2.6.1"]
+        assert version.endswith(".0"), f"{version} does not look like a minor version"
+    else:
+        # "3.0.0" => ["3.1.0", "3.0.1"]
+        assert version.endswith(".0.0"), f"{version} does not look like a major version"
+    next_minor_version = get_next_version(version, VersionType.MINOR)
+    next_patch_version = get_next_version(version, VersionType.PATCH)
+    logging.debug(f"Getting the new version for {version} - {version_type.name}")
+    return [next_minor_version, next_patch_version]
+
+
+def get_version_type(version: str) -> VersionType:
+    if version.endswith(".0.0"):
+        version_type = VersionType.MAJOR
+    elif version.endswith(".0"):
+        version_type = VersionType.MINOR
+    else:
+        version_type = VersionType.PATCH
+    return version_type
+
+
+def get_whats_new(
+    version: str, add_date: bool = False, change_date: bool = False
+) -> str:
+    whats_new_text = FULL_WHATS_NEW_TEXT.format(version=version)
+    result = [whats_new_text, "=" * len(whats_new_text)]
+    if add_date and change_date:
+        result += [NEW_RELEASE_DATE_MESSAGE]
+    elif add_date:
+        result += [RELEASE_DATE_TEXT]
+    elif change_date:
+        raise ValueError("Can't use change_date=True with add_date=False")
+    logging.debug(
+        f"version='{version}', add_date='{add_date}', change_date='{change_date}': {result}"
     )
+    return "\n".join(result)
 
-    # tbump does not add and commit new files, so we add it ourselves
-    print("Adding new newsfile to git")
-    check_call(["git", "add", new_newsfile])
 
-    # List it first in the table of contents of the major version
-    major_index = Path(f"doc/whatsnew/{major}/index.rst")
-    if major_index.exists():
-        list_first_in_toctree(major_index, f"{major}.{minor}/index", rf"{major}\.\d+")
-        return
+def get_all_whats_new(version: str, version_type: VersionType) -> str:
+    result = ""
+    for version_ in get_next_versions(version, version_type=version_type):
+        result += get_whats_new(version_, add_date=True) + "\n" * 4
+    return result
 
-    # The first release of a major version also needs the page of that major
-    print("Creating new major index:", major_index)
-    major_index.write_text(
-        MAJOR_INDEX_CONTENT_TEMPLATE.format(
-            major=major, minor=minor, underline="=" * len(f"{major}.x")
-        ),
-        encoding="utf8",
+
+def transform_content(content: str, version: str) -> str:
+    version_type = get_version_type(version)
+    next_version = get_next_version(version, version_type)
+    old_date = get_whats_new(version, add_date=True)
+    new_date = get_whats_new(version, add_date=True, change_date=True)
+    next_version_with_date = get_all_whats_new(version, version_type)
+    do_checks(content, next_version, version, version_type)
+    index = content.find(old_date)
+    logging.debug(f"Replacing\n'{old_date}'\nby\n'{new_date}'\n")
+    content = content.replace(old_date, new_date)
+    end_content = content[index:]
+    content = content[:index]
+    logging.debug(f"Adding:\n'{next_version_with_date}'\n")
+    content += next_version_with_date + end_content
+    return content
+
+
+def do_checks(content, next_version, version, version_type):
+    err = "in the changelog, fix that first!"
+    NEW_VERSION_ERROR_MSG = (
+        # pylint: disable-next=consider-using-f-string
+        "The text for this version '{version}' did not exists %s"
+        % err
     )
-    check_call(["git", "add", str(major_index)])
-    list_first_in_toctree(WHATSNEW_INDEX, f"{major}/index", r"\d+")
-
-
-def list_first_in_toctree(index: Path, new_entry: str, entry_pattern: str) -> None:
-    """Insert 'new_entry' before the first '<entry_pattern>/index' entry of 'index'."""
-    content = index.read_text(encoding="utf8")
-    first_entry = re.search(rf"^   {entry_pattern}/index$", content, flags=re.MULTILINE)
-    assert first_entry, f"No '{entry_pattern}/index' entry in the toctree of {index}"
-    position = first_entry.start()
-    index.write_text(
-        f"{content[:position]}   {new_entry}\n{content[position:]}", encoding="utf8"
+    NEXT_VERSION_ERROR_MSG = (
+        # pylint: disable-next=consider-using-f-string
+        "The text for the next version '{version}' already exists %s"
+        % err
     )
-
-
-def patch_towncrier_toml(new_newsfile: str, version: str, dry_run: bool) -> None:
-    file_content = TOWNCRIER_CONFIG_FILE.read_text(encoding="utf-8")
-    if not TOWNCRIER_VERSION_PATTERN.search(file_content):
-        raise ValueError(
-            f"Could not find the version to replace in {TOWNCRIER_CONFIG_FILE}. "
-            "Without it towncrier would use a stale version in the changelog title."
-        )
-    patched_newsfile_path = NEWSFILE_PATTERN.sub(new_newsfile, file_content)
-    new_file_content = TOWNCRIER_VERSION_PATTERN.sub(
-        f'version = "{version}"', patched_newsfile_path
+    wn_next_version = get_whats_new(next_version)
+    wn_this_version = get_whats_new(version)
+    # There is only one field where the release date is TBA
+    if version_type in [VersionType.MAJOR, VersionType.MINOR]:
+        assert (
+            content.count(RELEASE_DATE_TEXT) <= 1
+        ), f"There should be only one release date 'TBA' ({version}) {err}"
+    else:
+        next_minor_version = get_next_version(version, VersionType.MINOR)
+        assert (
+            content.count(RELEASE_DATE_TEXT) <= 2
+        ), f"There should be only two release dates 'TBA' ({version} and {next_minor_version}) {err}"
+    # There is already a release note for the version we want to release
+    assert content.count(wn_this_version) == 1, NEW_VERSION_ERROR_MSG.format(
+        version=version
     )
-    if dry_run:
-        print("Dry run enabled - this is what I would write:\n")
-        print(new_file_content)
-        return
-    TOWNCRIER_CONFIG_FILE.write_text(new_file_content, encoding="utf-8")
-
-
-def build_changelog(suffix: str | None, dry_run: bool) -> None:
-    if suffix:
-        print("Not a release version, skipping changelog generation")
-        return
-
-    if dry_run:
-        print("Dry run enabled - not building changelog")
-        return
-
-    print("Building changelog")
-    check_call(["towncrier", "build", "--yes"])
-
-
-def link_issues(newsfile: Path, version: str) -> None:
-    """Link every issue of the new changelog section, towncrier only links the one
-    in the name of the fragment.
-    """
-    content = newsfile.read_text(encoding="utf8")
-    start = content.index(f"What's new in Pylint {version}?")
-    end = content.find("What's new in Pylint ", start + 1)
-    end = len(content) if end == -1 else end
-    section = ISSUE_PATTERN.sub(
-        lambda m: f"`{m[0]} <https://github.com/"
-        f"{m[1] or 'pylint-dev/pylint'}/issues/{m[2]}>`__",
-        content[start:end],
+    # There is no release notes for the next version
+    assert content.count(wn_next_version) == 0, NEXT_VERSION_ERROR_MSG.format(
+        version=next_version
     )
-    newsfile.write_text(content[:start] + section + content[end:], encoding="utf8")
 
 
 if __name__ == "__main__":

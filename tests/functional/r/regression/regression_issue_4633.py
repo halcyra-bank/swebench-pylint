@@ -1,13 +1,13 @@
-# pylint: disable=missing-docstring,too-few-public-methods
+# pylint: disable=missing-docstring,too-few-public-methods,no-self-use
 
 """
-Regression tests for https://github.com/pylint-dev/pylint/issues/4633
+Regression tests for https://github.com/PyCQA/pylint/issues/4633
 """
 
 from queue import Queue
 from unittest.mock import MagicMock
 
-mock = MagicMock(name="mock")  # pylint: disable=invalid-name
+mock = MagicMock(name="mock")
 
 
 class Ham(mock.spam):

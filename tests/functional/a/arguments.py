@@ -1,13 +1,12 @@
 # pylint: disable=too-few-public-methods, missing-docstring,import-error,wrong-import-position
-# pylint: disable=wrong-import-order, unnecessary-lambda, consider-using-f-string
-# pylint: disable=unnecessary-lambda-assignment, no-self-argument, unused-argument, kwarg-superseded-by-positional-arg
+# pylint: disable=wrong-import-order, useless-object-inheritance,unnecessary-lambda, consider-using-f-string
 
 def decorator(fun):
     """Decorator"""
     return fun
 
 
-class DemoClass:
+class DemoClass(object):
     """Test class for method invocations."""
 
     @staticmethod
@@ -39,7 +38,7 @@ def function_3_args(first_argument, second_argument, third_argument):
     return first_argument, second_argument, third_argument
 
 def function_default_arg(one=1, two=2):
-    """function with default value"""
+    """fonction with default value"""
     return two, one
 
 
@@ -62,9 +61,9 @@ function_default_arg(1, 4, coin="hello")  # [unexpected-keyword-arg]
 function_default_arg(1, one=5)  # [redundant-keyword-arg]
 
 # Remaining tests are for coverage of correct names in messages.
-my_lambda = lambda arg: 1
+LAMBDA = lambda arg: 1
 
-my_lambda()  # [no-value-for-parameter]
+LAMBDA()  # [no-value-for-parameter]
 
 def method_tests():
     """Method invocations."""
@@ -84,7 +83,7 @@ def method_tests():
 # Test a regression (issue #234)
 import sys
 
-class Text:
+class Text(object):
     """ Regression """
 
     if sys.version_info > (3,):
@@ -98,7 +97,7 @@ class Text:
 
 Text()
 
-class TestStaticMethod:
+class TestStaticMethod(object):
 
     @staticmethod
     def test(first, second=None, **kwargs):
@@ -112,7 +111,7 @@ class TestStaticMethod:
         self.test(42, 42, 42) # [too-many-function-args]
 
 
-class TypeCheckConstructor:
+class TypeCheckConstructor(object):
     def __init__(self, first, second):
         self.first = first
         self.second = second
@@ -125,7 +124,7 @@ class TypeCheckConstructor:
         type(self)(first=1, second=2)
 
 
-class Test:
+class Test(object):
     """ lambda needs Test instance as first argument """
     lam = lambda self, icon: (self, icon)
 
@@ -139,7 +138,7 @@ Test().lam() # [no-value-for-parameter]
 # Don't emit a redundant-keyword-arg for this example,
 # it's perfectly valid
 
-class Issue642:
+class Issue642(object):
     attr = 0
     def __str__(self):
         return "{self.attr}".format(self=self)
@@ -260,97 +259,4 @@ def func(one, two, three):
     return one + two + three
 
 
-call = lambda *args: func(*args)
-
-
-# Ensure `too-many-function-args` is not emitted when a function call is assigned
-# to a class attribute inside the class where the function is defined.
-# Reference: https://github.com/pylint-dev/pylint/issues/6592
-class FruitPicker:
-    def _pick_fruit(fruit):
-        def _print_selection(self):
-            print(f"Selected: {fruit}!")
-        return _print_selection
-
-    pick_apple = _pick_fruit("apple")
-    pick_pear = _pick_fruit("pear")
-
-picker = FruitPicker()
-picker.pick_apple()
-picker.pick_pear()
-
-
-def name1(apple, /, **kwargs):
-    """
-    Positional-only parameter with `**kwargs`.
-    Calling this function with the `apple` keyword should not emit
-    `redundant-keyword-arg` since it is added to `**kwargs`.
-
-    >>> name1("Red apple", apple="Green apple")
-    "Red apple"
-    {"apple": "Green apple"}
-    """
-    print(apple)
-    print(kwargs)
-
-
-name1("Red apple", apple="Green apple")
-
-
-def name2(apple, /, banana, **kwargs):
-    """
-    Positional-only parameter with positional-or-keyword parameter and `**kwargs`.
-    """
-
-
-# `banana` is redundant
-# +1:[redundant-keyword-arg]
-name2("Red apple", "Yellow banana", apple="Green apple", banana="Green banana")
-
-
-# Test `no-value-for-parameter` in the context of positional-only parameters
-
-def name3(param1, /, **kwargs): ...
-def name4(param1, /, param2, **kwargs): ...
-def name5(param1=True, /, **kwargs): ...
-def name6(param1, **kwargs): ...
-
-name3(param1=43)  # [no-value-for-parameter]
-name3(43)
-name4(1, param2=False)
-name5()
-name6(param1=43)
-
-
-# https://github.com/pylint-dev/pylint/issues/9036
-# No value for argument 'string' in staticmethod call (no-value-for-parameter)
-class Foo:
-    @staticmethod
-    def func(string):
-        return string
-
-    func(42)
-    a = func(42)
-
-isinstance(1) # [no-value-for-parameter]
-
-
-# Check if respecting Python's actual runtime MRO when using metaclasses
-class Meta(type):
-    """Metaclass with a __call__ method that takes more arguments than the class it creates."""
-    def __call__(cls, a: int, b: int, c: int) -> "MyClass":
-        """Calls the class __call__ with the first argument."""
-        return super().__call__(a)
-
-
-class MyClass(metaclass=Meta): # pylint: disable=too-few-public-methods
-    """Class with a __init__ method that takes fewer arguments than the metaclass __call__."""
-    def __init__(self, a: str) -> None:
-        """Initializes the class."""
-        self.a = a
-        self.b = None
-
-
-MyClass(1, 2, 3, 4) # [too-many-function-args]
-MyClass(1, 2) # [no-value-for-parameter]
-MyClass(1, 2, 3)
+CALL = lambda *args: func(*args)

@@ -1,6 +1,6 @@
-# pylint: disable=too-few-public-methods, missing-docstring
+# pylint: disable=too-few-public-methods, missing-docstring,no-init, useless-object-inheritance
 
-class PluginBase:
+class PluginBase(object):
     subclasses = []
 
     def __init_subclass__(cls, **kwargs):

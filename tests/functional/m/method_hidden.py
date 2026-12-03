@@ -1,40 +1,30 @@
-# pylint: disable=too-few-public-methods,missing-docstring
-# pylint: disable=unused-private-member
-"""check method hiding ancestor attribute
+# pylint: disable=too-few-public-methods, useless-object-inheritance,missing-docstring
+"""check method hidding ancestor attribute
 """
-from functools import cached_property
-import functools as ft
-import something_else as functools  # pylint: disable=import-error
+from __future__ import print_function
 
-
-class Abcd:
+class Abcd(object):
     """dummy"""
-
     def __init__(self):
         self.abcd = 1
 
-
 class Cdef(Abcd):
     """dummy"""
-
-    def abcd(self):  # [method-hidden]
-        """test"""
+    def abcd(self): # [method-hidden]
+        """test
+        """
         print(self)
-
 
 class AbcdMixin:
     def abcd(self):
         pass
 
-
 class Dabc(AbcdMixin, Abcd):
     def abcd(self):
         pass
 
-
 class CustomProperty:
     """dummy"""
-
     def __init__(self, _):
         pass
 
@@ -46,10 +36,8 @@ class CustomProperty:
     def __set__(self, _, __):
         pass
 
-
 class Ddef:
     """dummy"""
-
     def __init__(self):
         self.five = "five"
 
@@ -85,14 +73,12 @@ class One:
         if one is not None:
             self.one = one
 
-    def one(self):  # [method-hidden]
+    def one(self): # [method-hidden]
         pass
-
 
 class Two(One):
     def one(self):
         pass
-
 
 try:
     import unknown as js
@@ -104,84 +90,3 @@ class JsonEncoder(js.JSONEncoder):
     # pylint: disable=useless-super-delegation,super-with-arguments
     def default(self, o):
         return super(JsonEncoder, self).default(o)
-
-
-class Parent:
-    def __init__(self):
-        self._protected = None
-        self._protected_two = None
-
-
-class Child(Parent):
-    def _protected(self):  # [method-hidden]
-        pass
-
-
-class CachedChild(Parent):
-    @ft.cached_property
-    def _protected(self):
-        pass
-
-    @functools.cached_property
-    def _protected_two(self):
-        pass
-
-
-class CachedChildFromImport(Parent):
-    @cached_property
-    def _protected(self):
-        pass
-
-
-class ParentTwo:
-    def __init__(self):
-        self.__private = None
-
-
-class ChildTwo(ParentTwo):
-    def __private(self):
-        pass
-
-
-class ChildHidingAncestorAttribute(Parent):
-    @functools().cached_property
-    def _protected(self):
-        pass
-
-
-class BuiltinNameAncestor:
-    def __init__(self):
-        self.help = None
-        self.format = None
-
-
-class BuiltinNameChild(BuiltinNameAncestor):
-    def help(self):  # [method-hidden]
-        pass
-
-    def format(self):  # [method-hidden]
-        pass
-
-
-class BuiltinNameSameClass:
-    """``object`` is an implicit ancestor, so no base class is needed."""
-
-    def __init__(self):
-        self.license = 1
-
-    def license(self):  # [method-hidden]
-        return self.license
-
-
-def color():
-    """A module level function unrelated to the class below."""
-
-
-class ModuleFunctionNameAncestor:
-    def __init__(self):
-        self.color = None
-
-
-class ModuleFunctionNameChild(ModuleFunctionNameAncestor):
-    def color(self):  # [method-hidden]
-        pass

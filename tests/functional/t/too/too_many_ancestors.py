@@ -1,21 +1,21 @@
-# pylint: disable=missing-docstring, too-few-public-methods, arguments-differ
+# pylint: disable=missing-docstring, too-few-public-methods, useless-object-inheritance, arguments-differ
 from collections.abc import MutableSequence
 
-class Aaaa:
+class Aaaa(object):
     pass
-class Bbbb:
+class Bbbb(object):
     pass
-class Cccc:
+class Cccc(object):
     pass
-class Dddd:
+class Dddd(object):
     pass
-class Eeee:
+class Eeee(object):
     pass
-class Ffff:
+class Ffff(object):
     pass
-class Gggg:
+class Gggg(object):
     pass
-class Hhhh:
+class Hhhh(object):
     pass
 
 class Iiii(Aaaa, Bbbb, Cccc, Dddd, Eeee, Ffff, Gggg, Hhhh): # [too-many-ancestors]
@@ -25,8 +25,8 @@ class Jjjj(Iiii): # [too-many-ancestors]
     pass
 
 
-# https://github.com/pylint-dev/pylint/issues/4166
-# https://github.com/pylint-dev/pylint/issues/4415
+# https://github.com/PyCQA/pylint/issues/4166
+# https://github.com/PyCQA/pylint/issues/4415
 class ItemSequence(MutableSequence):
     """Minimal MutableSequence."""
     def __getitem__(self, key):

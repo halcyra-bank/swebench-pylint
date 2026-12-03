@@ -1,9 +1,10 @@
-# pylint: disable=missing-function-docstring, missing-module-docstring, invalid-name, import-outside-toplevel
+# pylint: disable=missing-function-docstring, missing-module-docstring, invalid-name, import-outside-toplevel, no-self-use
 # pylint: disable=missing-class-docstring, too-few-public-methods, unused-variable, multiple-statements, line-too-long
-# pylint: disable=contextmanager-generator-missing-cleanup
 """
-Previously, open was uninferable on PyPy so we moved all functional tests
-to a separate file. This is no longer the case but the files remain split.
+The functional test for the standard ``open()`` function has to be moved in a separate file,
+because PyPy has to be excluded for the tests as the ``open()`` function is uninferable in PyPy.
+However, all remaining checks for consider-using-with work in PyPy, so we do not want to exclude
+PyPy from ALL functional tests.
 """
 from contextlib import contextmanager
 from pathlib import Path
@@ -136,8 +137,7 @@ class TestControlFlow:
         except FileNotFoundError:
             Path("foo").touch()
         finally:
-            # +1: [used-before-assignment]
-            file_handle.open("foo", encoding="utf")  # must not trigger consider-using-with
+            file_handle.open("foo", encoding="utf")  # must not trigger
         with file_handle:
             return file_handle.read()
 

@@ -1,4 +1,4 @@
-# pylint: disable=missing-docstring,too-few-public-methods
+# pylint: disable=missing-docstring,too-few-public-methods, useless-object-inheritance
 
 def test_unused(first, second, _not_used): # [unused-argument, unused-argument]
     pass
@@ -14,10 +14,10 @@ def test_prefixed_with_unused(first, unused_second):
 # for Sub.inherited, only the warning for "aay" is desired.
 # The warnings for "aab" and "aac"  are most likely false positives though,
 # because there could be another subclass that overrides the same method and does
-# use the arguments (e.g. Sub2)
+# use the arguments (eg Sub2)
 
 
-class Base:
+class Base(object):
     "parent"
     def inherited(self, aaa, aab, aac):
         "abstract method"
@@ -47,20 +47,15 @@ def metadata_from_dict(key):
     """
     return {key: str(value) for key, value in key.items()}
 
-
-def metadata_from_dict_2(key):
-    """Similar, but with more nesting"""
-    return {key: (a, b) for key, (a, b) in key.items()}
-
-
-# pylint: disable=too-few-public-methods, wrong-import-position
+# pylint: disable=too-few-public-methods,  misplaced-future,wrong-import-position
+from __future__ import print_function
 
 
 def function(arg=1):  # [unused-argument]
     """ignore arg"""
 
 
-class AAAA:
+class AAAA(object):
     """dummy class"""
 
     def method(self, arg):  # [unused-argument]
@@ -86,73 +81,9 @@ class AAAA:
         # pylint: disable = attribute-defined-outside-init
         rset.get_entity = inner
 
-class BBBB:
+class BBBB(object):
     """dummy class"""
 
     def __init__(self, arg):  # [unused-argument]
         """Constructor with an extra parameter. Should raise a warning"""
         self.spam = 1
-
-
-# Regression test for https://github.com/pylint-dev/pylint/issues/5771
-# involving keyword-only arguments
-class Ancestor:
-    def __init__(self):
-        self.thing = None
-
-    def set_thing(self, thing, *, other=None):  # [unused-argument]
-        self.thing = thing
-
-class Descendant(Ancestor):
-    def set_thing(self, thing, *, other=None):
-        """Subclass does not raise unused-argument"""
-        self.thing = thing
-
-
-# Test that Class with both `__init__` and `__new__` don't check
-# on `__new__` for unused arguments
-
-# pylint: disable=invalid-name
-
-class TestClassWithInitAndNew:
-    def __init__(self, argA, argB):
-        self.argA = argA
-        self.argB = argB
-
-    def __new__(cls, argA, argB):
-        return object.__new__(cls)
-
-# Test that `__new__` method is checked for unused arguments
-# when `__init__` is not in the Class
-
-class TestClassWithOnlyNew:
-    def __new__(cls, argA, argB): # [unused-argument, unused-argument]
-        return object.__new__(cls)
-
-
-# Regression tests for generated dataclass initializers (#9843).
-from dataclasses import dataclass
-
-
-@dataclass
-class DataWithGeneratedInit:
-    arg: int
-
-    def __new__(cls, *args, **kwargs):
-        return super().__new__(cls)
-
-
-@dataclass()
-class DataWithCalledDecorator:
-    arg: int
-
-    def __new__(cls, arg):
-        return super().__new__(cls)
-
-
-@dataclass(init=False)
-class DataWithoutGeneratedInit:
-    arg: int
-
-    def __new__(cls, *args, **kwargs):  # [unused-argument, unused-argument]
-        return super().__new__(cls)

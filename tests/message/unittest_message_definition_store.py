@@ -1,21 +1,16 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
-
-from __future__ import annotations
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
 
 from contextlib import redirect_stdout
 from io import StringIO
 
 import pytest
-from pytest import CaptureFixture
+from _pytest.capture import CaptureFixture
 
 from pylint.checkers import BaseChecker
 from pylint.exceptions import InvalidMessageError, UnknownMessageError
-from pylint.lint.pylinter import PyLinter
 from pylint.message import MessageDefinition
 from pylint.message.message_definition_store import MessageDefinitionStore
-from pylint.typing import MessageDefinitionTuple
 
 
 @pytest.mark.parametrize(
@@ -26,8 +21,7 @@ from pylint.typing import MessageDefinitionTuple
                 "W1234": ("message one", "msg-symbol-one", "msg description"),
                 "W4321": ("message two", "msg-symbol-two", "msg description"),
             },
-            r"Inconsistent checker part in message id 'W4321' (expected 'x12xx' because we"
-            r" already had ['W1234']).",
+            r"Inconsistent checker part in message id 'W4321' (expected 'x12xx' because we already had ['W1234']).",
         ),
         (
             {
@@ -124,15 +118,8 @@ from pylint.typing import MessageDefinitionTuple
         ),
     ],
 )
-def test_register_error(
-    empty_store: MessageDefinitionStore,
-    messages: dict[str, MessageDefinitionTuple],
-    expected: str,
-) -> None:
+def test_register_error(empty_store, messages, expected):
     class Checker(BaseChecker):
-        def __init__(self) -> None:
-            super().__init__(PyLinter())
-
         name = "checker"
         msgs = messages
 
@@ -145,16 +132,10 @@ def test_register_error_new_id_duplicate_of_new(
     empty_store: MessageDefinitionStore,
 ) -> None:
     class CheckerOne(BaseChecker):
-        def __init__(self) -> None:
-            super().__init__(PyLinter())
-
         name = "checker_one"
         msgs = {"W1234": ("message one", "msg-symbol-one", "msg description.")}
 
     class CheckerTwo(BaseChecker):
-        def __init__(self) -> None:
-            super().__init__(PyLinter())
-
         name = "checker_two"
         msgs = {"W1234": ("message two", "msg-symbol-two", "another msg description.")}
 
@@ -172,7 +153,9 @@ def test_format_help(capsys: CaptureFixture, store: MessageDefinitionStore) -> N
     assert captured.out == ""
     store.help_message(["W1234", "E1234", "C1234"])
     captured = capsys.readouterr()
-    assert captured.out == """:msg-symbol (W1234): *message*
+    assert (
+        captured.out
+        == """:msg-symbol (W1234): *message*
   msg description. This message belongs to the achecker checker.
 
 :duplicate-keyword-arg (E1234): *Duplicate keyword argument %r in %s call*
@@ -183,6 +166,7 @@ def test_format_help(capsys: CaptureFixture, store: MessageDefinitionStore) -> N
 No such message id or symbol 'C1234'.
 
 """
+    )
 
 
 def test_get_msg_display_string(store: MessageDefinitionStore) -> None:
@@ -262,9 +246,6 @@ def test_multiple_child_of_old_name(store: MessageDefinitionStore) -> None:
     """We can define multiple name with the same old name."""
 
     class FamillyChecker(BaseChecker):
-        def __init__(self) -> None:
-            super().__init__(PyLinter())
-
         name = "famillychecker"
         msgs = {
             "W1235": (

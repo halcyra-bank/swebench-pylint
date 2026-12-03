@@ -1,5 +1,4 @@
 # pylint: disable=missing-docstring,invalid-name,too-few-public-methods
-# pylint: disable=match-class-positional-attributes
 
 class Point2D:
     __match_args__ = ("x", "y")
@@ -9,7 +8,7 @@ class Point2D:
         self.y = y
 
 
-# Don't emit false-positive 'unused-variable' and 'undefined-variable'
+# Don't emit false-positive 'unused-variable' and 'undefined-varibable'
 var = 42
 match var:
     case [*rest1]:

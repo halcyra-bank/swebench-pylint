@@ -1,29 +1,21 @@
-# Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
-
 """Check for if / assign blocks that can be rewritten with if-expressions."""
-
-from __future__ import annotations
-
-from typing import TYPE_CHECKING
 
 from astroid import nodes
 
 from pylint.checkers import BaseChecker
-
-if TYPE_CHECKING:
-    from pylint.lint import PyLinter
+from pylint.interfaces import IAstroidChecker
 
 
 class ConsiderTernaryExpressionChecker(BaseChecker):
+
+    __implements__ = (IAstroidChecker,)
     name = "consider_ternary_expression"
     msgs = {
         "W0160": (
             "Consider rewriting as a ternary expression",
             "consider-ternary-expression",
             "Multiple assign statements spread across if/else blocks can be "
-            "rewritten with a single assignment and ternary expression",
+            "rewritten with a single assingment and ternary expression",
         )
     }
 
@@ -31,22 +23,31 @@ class ConsiderTernaryExpressionChecker(BaseChecker):
         if isinstance(node.parent, nodes.If):
             return
 
-        match node:
-            case nodes.If(body=[nodes.Assign() as bst], orelse=[nodes.Assign() as ost]):
-                pass
-            case _:
+        if len(node.body) != 1 or len(node.orelse) != 1:
+            return
+
+        bst = node.body[0]
+        ost = node.orelse[0]
+
+        if not isinstance(bst, nodes.Assign) or not isinstance(ost, nodes.Assign):
+            return
+
+        for (bname, oname) in zip(bst.targets, ost.targets):
+            if not isinstance(bname, nodes.AssignName) or not isinstance(
+                oname, nodes.AssignName
+            ):
                 return
 
-        for bname, oname in zip(bst.targets, ost.targets):
-            if not (
-                isinstance(bname, nodes.AssignName)
-                and isinstance(oname, nodes.AssignName)
-                and bname.name == oname.name
-            ):
+            if bname.name != oname.name:
                 return
 
         self.add_message("consider-ternary-expression", node=node)
 
 
-def register(linter: PyLinter) -> None:
+def register(linter):
+    """Required method to auto register this checker.
+
+    :param linter: Main interface object for Pylint plugins
+    :type linter: Pylint object
+    """
     linter.register_checker(ConsiderTernaryExpressionChecker(linter))

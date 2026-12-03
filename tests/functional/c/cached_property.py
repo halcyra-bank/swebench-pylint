@@ -1,8 +1,8 @@
-# pylint: disable=missing-docstring,invalid-name
+# pylint: disable=missing-docstring,invalid-name,no-self-use
 from functools import cached_property
 
 
-# https://github.com/pylint-dev/pylint/issues/4023
+# https://github.com/PyCQA/pylint/issues/4023
 # False-positive 'invalid-overridden-method' with 'cached_property'
 class Parent:
     @property

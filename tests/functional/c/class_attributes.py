@@ -1,8 +1,8 @@
 """Test that valid class attribute doesn't trigger errors"""
-# pylint: disable=missing-docstring,too-few-public-methods
+__revision__ = 'sponge bob'
+# pylint: disable=useless-object-inheritance,missing-docstring,too-few-public-methods
 
-
-class Clazz:
+class Clazz(object):
     "dummy class"
 
     def __init__(self):

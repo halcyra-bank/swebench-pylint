@@ -1,11 +1,11 @@
 """Don't warn if the class is instantiated in its own body."""
-# pylint: disable=missing-docstring
+# pylint: disable=missing-docstring, useless-object-inheritance
 
 
 import abc
 
 
-class Ala(metaclass=abc.ABCMeta):
+class Ala(object, metaclass=abc.ABCMeta):
 
     @abc.abstractmethod
     def bala(self):

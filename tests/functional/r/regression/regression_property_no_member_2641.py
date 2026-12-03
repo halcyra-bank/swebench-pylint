@@ -1,5 +1,5 @@
 # pylint: disable=missing-docstring,unused-argument,too-few-public-methods
-# https://github.com/pylint-dev/pylint/issues/2641
+# https://github.com/PyCQA/pylint/issues/2641
 from abc import ABCMeta, abstractmethod
 
 
@@ -34,7 +34,7 @@ class Wife(Person):
         self.tel = tel
 
 
-MS = Myself("Matheus Saraiva", 36, "988070350")
-WI = Wife("Joice Saraiva", 34, "999923554")
+ms = Myself("Matheus Saraiva", 36, "988070350")
+wi = Wife("Joice Saraiva", 34, "999923554")
 
-print(WI.name)
+print(wi.name)

@@ -1,7 +1,7 @@
-# pylint: disable=missing-docstring, too-few-public-methods, pointless-statement
+# pylint: disable=missing-docstring, too-few-public-methods, pointless-statement, useless-object-inheritance
 
 
-class Parent:
+class Parent(object):
 
     def __init__(self):
         self._parent = 42

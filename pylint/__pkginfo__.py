@@ -1,43 +1,35 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
+from typing import Tuple
 
-"""This module exists for compatibility reasons.
-
-It's updated via tbump, do not modify.
-"""
-
-from __future__ import annotations
-
-__version__ = "4.2.0b1-dev0"
+__version__ = "2.10.3-dev0"
 
 
-def get_numversion_from_version(v: str) -> tuple[int, int, int]:
-    """Kept for compatibility reason.
+def get_numversion_from_version(v: str) -> Tuple:
+    """Kept for compatibility reason
 
-    See https://github.com/pylint-dev/pylint/issues/4399
-    https://github.com/pylint-dev/pylint/issues/4420,
+    See https://github.com/PyCQA/pylint/issues/4399
+    https://github.com/PyCQA/pylint/issues/4420,
     """
-    version = v.replace("pylint-", "")
-    result_version = []
-    for number in version.split(".")[0:3]:
+    v = v.replace("pylint-", "")
+    version = []
+    for n in v.split(".")[0:3]:
         try:
-            result_version.append(int(number))
+            version.append(int(n))
         except ValueError:
-            current_number = ""
-            for char in number:
-                if char.isdigit():
-                    current_number += char
+            num = ""
+            for c in n:
+                if c.isdigit():
+                    num += c
                 else:
                     break
             try:
-                result_version.append(int(current_number))
+                version.append(int(num))
             except ValueError:
-                result_version.append(0)
-    while len(result_version) != 3:
-        result_version.append(0)
-
-    return tuple(result_version)  # type: ignore[return-value] # mypy can't infer the length
+                version.append(0)
+    while len(version) != 3:
+        version.append(0)
+    return tuple(version)
 
 
 numversion = get_numversion_from_version(__version__)

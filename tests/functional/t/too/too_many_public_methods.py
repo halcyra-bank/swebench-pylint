@@ -1,6 +1,6 @@
-# pylint: disable=missing-docstring
+# pylint: disable=missing-docstring, useless-object-inheritance
 
-class Aaaa: # [too-many-public-methods]
+class Aaaa(object): # [too-many-public-methods]
 
     def __init__(self):
         pass

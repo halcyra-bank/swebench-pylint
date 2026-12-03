@@ -1,5 +1,5 @@
-# pylint: disable=missing-docstring,invalid-name,too-few-public-methods
-
+# pylint: disable=missing-docstring,invalid-name,too-few-public-methods,no-self-use
+from __future__ import print_function
 
 def test(**kwargs):
     print(kwargs)

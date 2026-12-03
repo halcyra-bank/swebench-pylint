@@ -1,6 +1,6 @@
 """Test for unsupported-binary-operation."""
 # pylint: disable=missing-docstring,too-few-public-methods,pointless-statement
-# pylint: disable=expression-not-assigned, invalid-name
+# pylint: disable=expression-not-assigned, invalid-name, useless-object-inheritance
 
 
 import collections
@@ -20,32 +20,32 @@ import collections
 [] * 2.0 # [unsupported-binary-operation]
 () * 2.0 # [unsupported-binary-operation]
 2.0 >> 2.0 # [unsupported-binary-operation]
-class A:
+class A(object):
     pass
-class B:
+class B(object):
     pass
 A() + B() # [unsupported-binary-operation]
-class A1:
+class A1(object):
     def __add__(self, other):
         return NotImplemented
 
 A1() + A1() # [unsupported-binary-operation]
 
-class A2:
+class A2(object):
     def __add__(self, other):
         return NotImplemented
-class B2:
+class B2(object):
     def __radd__(self, other):
         return NotImplemented
 A2() + B2() # [unsupported-binary-operation]
 
-class Parent:
+class Parent(object):
     pass
 class Child(Parent):
     def __add__(self, other):
         return NotImplemented
 Child() + Parent() # [unsupported-binary-operation]
-class A3:
+class A3(object):
     def __add__(self, other):
         return NotImplemented
 class B3(A3):

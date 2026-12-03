@@ -1,4 +1,4 @@
-# pylint: disable=missing-docstring,pointless-statement,invalid-name
+# pylint: disable=missing-docstring,pointless-statement,invalid-name,no-self-use
 
 class A:
     def func(self):

@@ -1,4 +1,4 @@
-# pylint: disable=too-few-public-methods
+# pylint: disable=too-few-public-methods, useless-object-inheritance
 """
 False positive case of E1101:
 
@@ -7,9 +7,9 @@ modified with augmented assignment in a derived class.
 
 https://www.logilab.org/ticket/9588
 """
+__revision__ = 0
 
-
-class BaseClass:
+class BaseClass(object):
     "The base class"
     def __init__(self):
         "Set an attribute."
@@ -31,7 +31,7 @@ class NegativeClass(BaseClass):
     def __init__(self):
         "Ordinary assignment is OK."
         BaseClass.__init__(self)
-        self.e1101 += self.e1101
+        self.e1101 = self.e1101 + 1
 
     def countup(self):
         "No problem."

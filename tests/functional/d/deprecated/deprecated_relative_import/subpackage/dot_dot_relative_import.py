@@ -1,7 +1,7 @@
-# pylint: disable=import-error, missing-module-docstring, unused-import
+# pylint: disable=import-error, unused-import, missing-module-docstring
 
 # from import of stdlib optparse which should yield deprecated-module error
-from formatter import NullFormatter # [deprecated-module]
+from optparse import OptionParser # [deprecated-module]
 # from import of module internal optparse module inside this package.
 # This should not yield deprecated-module error
-from .formatter import Bar
+from ..optparse import Bar

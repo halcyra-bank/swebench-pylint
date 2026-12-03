@@ -1,6 +1,6 @@
 """Emit a message for iteration through range and len is encountered."""
 
-# pylint: disable=missing-docstring, import-error, unsubscriptable-object, too-few-public-methods, unnecessary-list-index-lookup, use-yield-from
+# pylint: disable=missing-docstring, import-error, useless-object-inheritance, unsubscriptable-object, too-few-public-methods
 
 def bad():
     iterable = [1, 2, 3]
@@ -10,7 +10,7 @@ def bad():
         yield iterable[obj]
 
 
-class Bad:
+class Bad(object):
 
     def __iter__(self):
         iterable = [1, 2, 3]
@@ -60,7 +60,7 @@ def good():
         yield test([1, 2, 3])
 
 
-class Good:
+class Good(object):
 
     def __iter__(self):
         # Should not suggest enumerate on self
@@ -73,8 +73,8 @@ def does_not_crash_on_range_without_args():
         print(elem)
 
 # False negative described in #3657
-# https://github.com/pylint-dev/pylint/issues/3657
-class MyClass:
+# https://github.com/PyCQA/pylint/issues/3657
+class MyClass(object):
     def __init__(self):
         self.my_list = []
 
@@ -83,13 +83,3 @@ def my_function(instance: MyClass):
     for i in range(len(instance.my_list)):  # [consider-using-enumerate]
         var = instance.my_list[i]
         print(var)
-
-
-# Crash regression: a non-name loop target (here an attribute on a parameter)
-# must not crash the checker. https://github.com/pylint-dev/pylint/issues/10099
-# The ``other[index]`` subscript in the body is required to reach the code path
-# that crashed (the checker only inspects bodies that subscript a name); do not
-# remove it or this stops covering the bug.
-def loop_into_attribute(obj, items, other, index):
-    for obj.idx in range(len(items)):  # no crash, no message
-        print(other[index])

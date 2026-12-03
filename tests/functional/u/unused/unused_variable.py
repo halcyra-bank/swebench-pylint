@@ -1,4 +1,4 @@
-# pylint: disable=missing-docstring, invalid-name, too-few-public-methods, import-outside-toplevel, fixme, line-too-long, broad-exception-raised
+# pylint: disable=missing-docstring, invalid-name, too-few-public-methods, no-self-use, useless-object-inheritance,import-outside-toplevel, fixme
 
 def test_regression_737():
     import xml # [unused-import]
@@ -22,7 +22,7 @@ def test_local_field_prefixed_with_unused_or_ignored():
     ignored_local_field = 42
 
 
-class HasUnusedDunderClass:
+class HasUnusedDunderClass(object):
 
     def test(self):
         __class__ = 42  # [unused-variable]
@@ -66,7 +66,8 @@ def hello(arg):
         return True
     raise Exception
 
-# pylint: disable=wrong-import-position
+# pylint: disable=redefined-outer-name, wrong-import-position,misplaced-future
+from __future__ import print_function
 PATH = OS = collections = deque = None
 
 
@@ -93,12 +94,11 @@ def test_global():
     """ Test various assignments of global
     variables through imports.
     """
-    # pylint: disable=redefined-outer-name
     global PATH, OS, collections, deque  # [global-statement]
-    from os import path as PATH  # [unused-import]
-    import os as OS  # [unused-import]
-    import collections  # [unused-import]
-    from collections import deque  # [unused-import]
+    from os import path as PATH
+    import os as OS
+    import collections
+    from collections import deque
     # make sure that these triggers unused-variable
     from sys import platform  # [unused-import]
     from sys import version as VERSION  # [unused-import]
@@ -111,15 +111,17 @@ def function2():
     try:
         1 / 0
     except ZeroDivisionError as error:
+    # TODO fix bug for not identifying unused variables in nested exceptions see issue #4391
         try:
             1 / 0
-        except ZeroDivisionError as error:  # [redefined-outer-name]
+        except ZeroDivisionError as error:
             raise Exception("") from error
 
 def func():
     try:
         1 / 0
     except ZeroDivisionError as error:
+    # TODO fix bug for not identifying unused variables in nested exceptions see issue #4391
         try:
             1 / 0
         except error:
@@ -129,6 +131,7 @@ def func2():
     try:
         1 / 0
     except ZeroDivisionError as error:
+    # TODO fix bug for not identifying unused variables in nested exceptions see issue #4391
         try:
             1 / 0
         except:
@@ -141,7 +144,7 @@ def func3():
         print(f"{error}")
         try:
             1 / 2
-        except TypeError as error:  # [unused-variable, redefined-outer-name]
+        except TypeError as error:  # [unused-variable]
             print("warning")
 
 def func4():
@@ -150,12 +153,13 @@ def func4():
     except ZeroDivisionError as error:  # [unused-variable]
         try:
             1 / 0
-        except ZeroDivisionError as error:  # [redefined-outer-name]
+        except ZeroDivisionError as error:
+            # TODO fix bug for not identifying unused variables in nested exceptions see issue #4391
             print("error")
 
 
 def main(lst):
-    """https://github.com/pylint-dev/astroid/pull/1111#issuecomment-890367609"""
+    """https://github.com/PyCQA/astroid/pull/1111#issuecomment-890367609"""
     try:
         raise ValueError
     except ValueError as e:  # [unused-variable]
@@ -168,62 +172,3 @@ def main(lst):
     print(e)  # [undefined-loop-variable]
 
 main([])
-
-
-def func5():
-    """No unused-variable for a container if iterated in comprehension"""
-    x = []
-    # Test case requires homonym between "for x" and "in x"
-    assert [True for x in x]
-
-
-def sibling_except_handlers():
-    try:
-        pass
-    except ValueError as e:
-        print(e)
-    try:
-        pass
-    except ValueError as e:
-        print(e)
-
-
-def test_multiple_except_handlers_under_try():
-    try:
-        pass
-    except TypeError as exc:
-        print(exc)
-    except ValueError as exc:
-        print(exc)
-    except ArithmeticError as exc:
-        print(exc)
-
-def func6():
-    a = 1
-
-    def nonlocal_writer():
-        nonlocal a
-
-        for a in range(10):
-            pass
-
-    nonlocal_writer()
-
-    assert a == 9, a
-
-def test_regression_8595():
-    # pylint: disable=broad-exception-caught
-    import logging
-    def compute():
-        pass
-    try:
-        compute()
-        error = False
-    except Exception as e:
-        logging.error(e)
-        error = True
-    if error:
-        try:
-            compute()
-        except Exception as e:  # [unused-variable]
-            pass

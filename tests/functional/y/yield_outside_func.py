@@ -1,6 +1,4 @@
-"""This is grammatically correct, but it's still a SyntaxError"""
-# pylint: disable=unnecessary-lambda-assignment
-
+"""This is gramatically correct, but it's still a SyntaxError"""
 yield 1  # [yield-outside-function]
 
-lambda_with_yield = lambda: (yield)
+LAMBDA_WITH_YIELD = lambda: (yield)

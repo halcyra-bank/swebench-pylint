@@ -1,19 +1,19 @@
 """Warning about assigning self/cls variable."""
-# pylint: disable=too-few-public-methods
+from __future__ import print_function
+# pylint: disable=too-few-public-methods, useless-object-inheritance
 
-class Foo:
+class Foo(object):
     """Class with methods that check for self/cls assignment"""
 
-    # pylint: disable=no-self-argument
+    # pylint: disable=no-self-argument,no-self-use
     def self_foo(bar_):
         """Instance method, should warn for bar"""
         bar_ = 10  # [self-cls-assignment]
 
+    # pylint: disable=no-self-use
     def self_foofoo(self, lala):
         """Instance method, should warn for self"""
         self = lala  # [self-cls-assignment]
-        self, var = lala, 1  # [self-cls-assignment]
-        print(var)
 
     @classmethod
     def cls_foo(cls):

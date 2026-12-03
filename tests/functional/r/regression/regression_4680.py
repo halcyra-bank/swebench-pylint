@@ -1,9 +1,9 @@
 # pylint: disable=missing-docstring,too-few-public-methods
 
-import foo.sub  # [import-error]
+import pkg.sub  # [import-error]
 
 
-class Failed(metaclass=foo.sub.Metaclass):
+class Failed(metaclass=pkg.sub.Metaclass):
     pass
 
 
@@ -11,8 +11,8 @@ class FailedTwo(metaclass=ab.ABCMeta):  # [undefined-variable]
     pass
 
 
-class FailedThree(metaclass=foo.sob.Metaclass):
+class FailedThree(metaclass=pkg.sob.Metaclass):
     pass
 
 
-assert foo.sub.value is None
+assert pkg.sub.value is None

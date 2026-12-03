@@ -1,30 +1,24 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
 
 """Looks for overlapping exceptions."""
 
-from __future__ import annotations
-
-from typing import TYPE_CHECKING, Any
+from typing import Any, List, Tuple
 
 import astroid
-from astroid import nodes, util
+from astroid import nodes
 
-from pylint import checkers
+from pylint import checkers, interfaces
 from pylint.checkers import utils
 from pylint.checkers.exceptions import _annotated_unpack_infer
-
-if TYPE_CHECKING:
-    from pylint.lint import PyLinter
 
 
 class OverlappingExceptionsChecker(checkers.BaseChecker):
     """Checks for two or more exceptions in the same exception handler
-    clause that are identical or parts of the same inheritance hierarchy.
+    clause that are identical or parts of the same inheritance hierarchy
+    (i.e. overlapping)."""
 
-    (i.e. overlapping).
-    """
+    __implements__ = interfaces.IAstroidChecker
 
     name = "overlap-except"
     msgs = {
@@ -34,38 +28,42 @@ class OverlappingExceptionsChecker(checkers.BaseChecker):
             "Used when exceptions in handler overlap or are identical",
         )
     }
+    priority = -2
     options = ()
 
-    @utils.only_required_for_messages("overlapping-except")
-    def visit_try(self, node: nodes.Try) -> None:
-        """Check for empty except."""
+    @utils.check_messages("overlapping-except")
+    def visit_tryexcept(self, node: nodes.TryExcept) -> None:
+        """check for empty except"""
         for handler in node.handlers:
             if handler.type is None:
                 continue
-            if isinstance(handler.type, nodes.BoolOp):
+            if isinstance(handler.type, astroid.BoolOp):
                 continue
             try:
                 excs = list(_annotated_unpack_infer(handler.type))
             except astroid.InferenceError:
                 continue
 
-            handled_in_clause: list[tuple[Any, Any]] = []
+            handled_in_clause: List[Tuple[Any, Any]] = []
             for part, exc in excs:
-                if isinstance(exc, util.UninferableBase):
+                if exc is astroid.Uninferable:
                     continue
                 if isinstance(exc, astroid.Instance) and utils.inherit_from_std_ex(exc):
+                    # pylint: disable=protected-access
                     exc = exc._proxied
 
-                if not isinstance(exc, nodes.ClassDef):
+                if not isinstance(exc, astroid.ClassDef):
                     continue
 
                 exc_ancestors = [
-                    a for a in exc.ancestors() if isinstance(a, nodes.ClassDef)
+                    anc for anc in exc.ancestors() if isinstance(anc, astroid.ClassDef)
                 ]
 
                 for prev_part, prev_exc in handled_in_clause:
                     prev_exc_ancestors = [
-                        a for a in prev_exc.ancestors() if isinstance(a, nodes.ClassDef)
+                        anc
+                        for anc in prev_exc.ancestors()
+                        if isinstance(anc, astroid.ClassDef)
                     ]
                     if exc == prev_exc:
                         self.add_message(
@@ -84,5 +82,6 @@ class OverlappingExceptionsChecker(checkers.BaseChecker):
                 handled_in_clause += [(part, exc)]
 
 
-def register(linter: PyLinter) -> None:
+def register(linter):
+    """Required method to auto register this checker."""
     linter.register_checker(OverlappingExceptionsChecker(linter))

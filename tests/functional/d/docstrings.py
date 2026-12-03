@@ -1,5 +1,6 @@
-# pylint: disable=unnecessary-pass, consider-using-f-string
+# pylint: disable=no-self-use, useless-object-inheritance, unnecessary-pass, consider-using-f-string
 # -1: [missing-module-docstring]
+from __future__ import print_function
 
 # +1: [empty-docstring]
 def function0():
@@ -19,7 +20,7 @@ def function3(value):
     print(value)
 
 # +1: [missing-class-docstring]
-class AAAA:
+class AAAA(object):
     # missing docstring
 
 ##     class BBBB:

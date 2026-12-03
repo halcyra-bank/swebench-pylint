@@ -1,25 +1,19 @@
-# pylint: disable=too-few-public-methods, import-error, missing-docstring, wrong-import-position
-# pylint: disable=useless-super-delegation, unnecessary-pass
-
-
-from typing import overload
-
-from missing import Missing
-
+# pylint: disable=too-few-public-methods,import-error,missing-docstring,wrong-import-position,useless-super-delegation, useless-object-inheritance, unnecessary-pass
+"""test for __init__ not called
+"""
+from __future__ import print_function
 
 class AAAA:
     """ancestor 1"""
 
     def __init__(self):
-        print("init", self)
-
+        print('init', self)
 
 class BBBB:
     """ancestor 2"""
 
     def __init__(self):
-        print("init", self)
-
+        print('init', self)
 
 class CCCC:
     """ancestor 3"""
@@ -31,49 +25,55 @@ class ZZZZ(AAAA, BBBB, CCCC):
     def __init__(self):  # [super-init-not-called]
         AAAA.__init__(self)
 
-
-class NewStyleA:
+class NewStyleA(object):
     """new style class"""
-
     def __init__(self):
         super().__init__()
-        print("init", self)
-
+        print('init', self)
 
 class NewStyleB(NewStyleA):
     """derived new style class"""
-
     def __init__(self):
         super().__init__()
 
+class NoInit(object):
+    """No __init__ defined"""
 
-class NewStyleC:
+class Init(NoInit):
+    """Don't complain for not calling the super __init__"""
+
+    def __init__(self, arg):
+        self.arg = arg
+
+class NewStyleC(object):
     """__init__ defined by assignment."""
-
     def xx_init(self):
         """Initializer."""
         pass
 
     __init__ = xx_init
 
-
 class AssignedInit(NewStyleC):
-    """No init called, but abstract so that is fine."""
-
-    def __init__(self):
+    """No init called."""
+    def __init__(self):  # [super-init-not-called]
         self.arg = 0
 
+from missing import Missing
 
 class UnknownBases(Missing):
-    """No false positives if the bases aren't known."""
+    """Don't emit no-init if the bases aren't known."""
 
+
+from typing import overload  # pylint: disable=wrong-import-order
 
 class Parent:
+
     def __init__(self, num: int):
         self.number = num
 
 
 class Child(Parent):
+
     @overload
     def __init__(self, num: int):
         ...
@@ -84,14 +84,3 @@ class Child(Parent):
 
     def __init__(self, num):
         super().__init__(round(num))
-
-
-# https://github.com/pylint-dev/pylint/issues/7742
-# Crash when parent class has a class attribute named `__init__`
-class NoInitMethod:
-    __init__ = 42
-
-
-class ChildNoInitMethod(NoInitMethod):
-    def __init__(self):
-        ...

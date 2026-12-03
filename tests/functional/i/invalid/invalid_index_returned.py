@@ -1,19 +1,19 @@
 """Check invalid value returned by __index__ """
 
-# pylint: disable=too-few-public-methods,missing-docstring,import-error,unnecessary-lambda-assignment
+# pylint: disable=too-few-public-methods,missing-docstring,no-self-use,import-error, useless-object-inheritance
 import six
 
 from missing import Missing
 
 
-class FirstGoodIndex:
+class FirstGoodIndex(object):
     """__index__ returns <type 'int'>"""
 
     def __index__(self):
         return 1
 
 
-class SecondGoodIndex:
+class SecondGoodIndex(object):
     """__index__ returns <type 'int'>"""
 
     def __index__(self):
@@ -26,45 +26,45 @@ class IndexMetaclass(type):
 
 
 @six.add_metaclass(IndexMetaclass)
-class ThirdGoodIndex:
+class ThirdGoodIndex(object):
     """Index through the metaclass."""
 
 
-class FirstBadIndex:
+class FirstBadIndex(object):
     """ __index__ returns a dict """
 
     def __index__(self):  # [invalid-index-returned]
         return {'1': '1'}
 
 
-class SecondBadIndex:
+class SecondBadIndex(object):
     """ __index__ returns str """
 
     def __index__(self):  # [invalid-index-returned]
         return "42"
 
 
-class ThirdBadIndex:
+class ThirdBadIndex(object):
     """ __index__ returns a float"""
 
     def __index__(self):  # [invalid-index-returned]
         return 1.11
 
 
-class FourthBadIndex:
+class FourthBadIndex(object):
     """ __index__ returns node which does not have 'value' in AST """
 
     def __index__(self):  # [invalid-index-returned]
         return lambda: 3
 
 
-class AmbigousIndex:
+class AmbigousIndex(object):
     """ Uninferable return value """
 
     __index__ = lambda self: Missing
 
 
-class AnotherAmbiguousIndex:
+class AnotherAmbiguousIndex(object):
     """Potential uninferable return value"""
 
     def __index__(self):

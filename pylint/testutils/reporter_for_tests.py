@@ -1,79 +1,80 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
-
-from __future__ import annotations
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
 
 from io import StringIO
-from os import getcwd, sep
-from typing import TYPE_CHECKING
+from os import getcwd, linesep, sep
+from typing import Dict, List
 
+from pylint import interfaces
 from pylint.message import Message
 from pylint.reporters import BaseReporter
 
-if TYPE_CHECKING:
-    from pylint.reporters.ureports.nodes import Section
-
 
 class GenericTestReporter(BaseReporter):
-    """Reporter storing plain text messages."""
+    """reporter storing plain text messages"""
 
-    out: StringIO
+    __implements__ = interfaces.IReporter
 
-    def __init__(  # pylint: disable=super-init-not-called # See https://github.com/pylint-dev/pylint/issues/4941
+    def __init__(
         self,
-    ) -> None:
-        self.path_strip_prefix: str = getcwd() + sep
+    ):  # pylint: disable=super-init-not-called # See https://github.com/PyCQA/pylint/issues/4941
         self.reset()
 
-    def reset(self) -> None:
+    def reset(self):
+        self.message_ids: Dict = {}
         self.out = StringIO()
-        self.messages: list[Message] = []
+        self.path_strip_prefix: str = getcwd() + sep
+        self.messages: List[str] = []
 
     def handle_message(self, msg: Message) -> None:
-        """Append messages to the list of messages of the reporter."""
-        self.messages.append(msg)
+        """manage message of different type and in the context of path"""
+        obj = msg.obj
+        line = msg.line
+        msg_id = msg.msg_id
+        str_message: str = msg.msg
+        self.message_ids[msg_id] = 1
+        if obj:
+            obj = f":{obj}"
+        sigle = msg_id[0]
+        if linesep != "\n":
+            # 2to3 writes os.linesep instead of using
+            # the previously used line separators
+            str_message = str_message.replace("\r\n", "\n")
+        self.messages.append(f"{sigle}:{line:>3}{obj}: {str_message}")
 
-    def finalize(self) -> str:
-        """Format and print messages in the context of the path."""
-        messages: list[str] = []
+    def finalize(self):
+        self.messages.sort()
         for msg in self.messages:
-            obj = ""
-            if msg.obj:
-                obj = f":{msg.obj}"
-            messages.append(f"{msg.msg_id[0]}:{msg.line:>3}{obj}: {msg.msg}")
-
-        messages.sort()
-        for message in messages:
-            print(message, file=self.out)
-
+            print(msg, file=self.out)
         result = self.out.getvalue()
         self.reset()
         return result
 
-    def on_set_current_module(self, module: str, filepath: str | None) -> None:
+    # pylint: disable=unused-argument
+    def on_set_current_module(self, module, filepath):
         pass
 
     # pylint: enable=unused-argument
 
-    def display_reports(self, layout: Section) -> None:
-        """Ignore layouts."""
+    def display_reports(self, layout):
+        """ignore layouts"""
 
-    def _display(self, layout: Section) -> None:
-        pass
+    _display = None
 
 
 class MinimalTestReporter(BaseReporter):
-    def on_set_current_module(self, module: str, filepath: str | None) -> None:
+    def on_set_current_module(self, module, filepath):
         self.messages = []
 
-    def _display(self, layout: Section) -> None:
-        pass
+    _display = None
 
 
 class FunctionalTestReporter(BaseReporter):
-    def display_reports(self, layout: Section) -> None:
+    def on_set_current_module(self, module, filepath):
+        self.messages = []
+
+    def display_reports(self, layout):
         """Ignore layouts and don't call self._display()."""
 
-    def _display(self, layout: Section) -> None:
+    def _display(self, layout):
         pass

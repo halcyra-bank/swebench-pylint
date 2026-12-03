@@ -1,16 +1,38 @@
+# Copyright (c) 2014 Google, Inc.
+# Copyright (c) 2014 LOGILAB S.A. (Paris, FRANCE) <contact@logilab.fr>
+# Copyright (c) 2014 Holger Peters <email@holger-peters.de>
+# Copyright (c) 2015-2020 Claudiu Popa <pcmanticore@gmail.com>
+# Copyright (c) 2015 Dmitry Pribysh <dmand@yandex.ru>
+# Copyright (c) 2015 Ionel Cristian Maries <contact@ionelmc.ro>
+# Copyright (c) 2016 Derek Gustafson <degustaf@gmail.com>
+# Copyright (c) 2016 Filipe Brandenburger <filbranden@google.com>
+# Copyright (c) 2017 Łukasz Rogalski <rogalski.91@gmail.com>
+# Copyright (c) 2018 Bryce Guinta <bryce.paul.guinta@gmail.com>
+# Copyright (c) 2019-2021 Pierre Sassoulas <pierre.sassoulas@gmail.com>
+# Copyright (c) 2019 Hugo van Kemenade <hugovk@users.noreply.github.com>
+# Copyright (c) 2019 Ashley Whetter <ashley@awhetter.co.uk>
+# Copyright (c) 2019 Martin Vielsmaier <martin.vielsmaier@gmail.com>
+# Copyright (c) 2019 Federico Bond <federicobond@gmail.com>
+# Copyright (c) 2020 Julien Palard <julien@palard.fr>
+# Copyright (c) 2020 hippo91 <guillaume.peillex@gmail.com>
+# Copyright (c) 2020 Damien Baty <damien.baty@polyconseil.fr>
+# Copyright (c) 2020 Anthony Sottile <asottile@umich.edu>
+# Copyright (c) 2021 David Liu <david@cs.toronto.edu>
+# Copyright (c) 2021 Marc Mueller <30130371+cdce8p@users.noreply.github.com>
+# Copyright (c) 2021 David Gilman <davidgilman1@gmail.com>
+
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
 
 import astroid
 import pytest
 
 from pylint.checkers import typecheck
-from pylint.interfaces import INFERENCE, UNDEFINED
-from pylint.testutils import CheckerTestCase, MessageTest
+from pylint.interfaces import UNDEFINED
+from pylint.testutils import CheckerTestCase, Message, set_config
 
 try:
-    from coverage import tracer as _
+    from coverage import tracer as _  # pylint: disable=unused-import
 
     C_EXTENTIONS_AVAILABLE = True
 except ImportError:
@@ -23,90 +45,325 @@ needs_c_extension = pytest.mark.skipif(
 
 
 class TestTypeChecker(CheckerTestCase):
-    """Tests for pylint.checkers.typecheck."""
-
+    "Tests for pylint.checkers.typecheck"
     CHECKER_CLASS = typecheck.TypeChecker
 
-    def test_assignment_from_no_return_hint_args(self) -> None:
-        """The no-return message can name attributes, names, and complex calls."""
-        self.linter.config.known_side_effects_only_functions = (
-            "reverse:reversed",
-            "shuffle:sample",
-            "malformed-entry-without-suggestion",
-        )
-        self.checker.open()
-        module = astroid.parse("""
-            items = []
-            result = items.reverse()
-            result = shuffle(items)
-            functions = [shuffle]
-            result = functions[0](items)
-            """)
-        reverse_assign = module.body[1]
-        shuffle_assign = module.body[2]
-        subscript_assign = module.body[4]
+    def test_no_member_in_getattr(self) -> None:
+        """Make sure that a module attribute access is checked by pylint."""
 
-        assert self.checker._assignment_from_no_return_args(reverse_assign.value) == (
-            "reverse",
-            ", did you mean to use 'reversed(...)' instead?",
+        node = astroid.extract_node(
+            """
+        import optparse
+        optparse.THIS_does_not_EXIST
+        """
         )
-        assert self.checker._assignment_from_no_return_args(shuffle_assign.value) == (
-            "shuffle",
-            ", did you mean to use 'sample(...)' instead?",
-        )
-        assert self.checker._assignment_from_no_return_args(subscript_assign.value) == (
-            "functions[0]",
-            "",
-        )
+        with self.assertAddsMessages(
+            Message(
+                "no-member",
+                node=node,
+                args=("Module", "optparse", "THIS_does_not_EXIST", ""),
+            )
+        ):
+            self.checker.visit_attribute(node)
 
+    @set_config(ignored_modules=("argparse",))
+    def test_no_member_in_getattr_ignored(self) -> None:
+        """Make sure that a module attribute access check is omitted with a
+        module that is configured to be ignored.
+        """
+
+        node = astroid.extract_node(
+            """
+        import argparse
+        argparse.THIS_does_not_EXIST
+        """
+        )
+        with self.assertNoMessages():
+            self.checker.visit_attribute(node)
+
+    @set_config(ignored_modules=("xml.etree.",))
+    def test_ignored_modules_invalid_pattern(self) -> None:
+        node = astroid.extract_node(
+            """
+        import xml
+        xml.etree.Lala
+        """
+        )
+        message = Message(
+            "no-member", node=node, args=("Module", "xml.etree", "Lala", "")
+        )
+        with self.assertAddsMessages(message):
+            self.checker.visit_attribute(node)
+
+    @set_config(ignored_modules=("xml",))
+    def test_ignored_modules_root_one_applies_as_well(self) -> None:
+        # Check that when a root module is completely ignored, submodules are skipped.
+        node = astroid.extract_node(
+            """
+        import xml
+        xml.etree.Lala
+        """
+        )
+        with self.assertNoMessages():
+            self.checker.visit_attribute(node)
+
+    @set_config(ignored_modules=("xml.etree*",))
+    def test_ignored_modules_patterns(self) -> None:
+        node = astroid.extract_node(
+            """
+        import xml
+        xml.etree.portocola #@
+        """
+        )
+        with self.assertNoMessages():
+            self.checker.visit_attribute(node)
+
+    @set_config(ignored_classes=("xml.*",))
+    def test_ignored_classes_no_recursive_pattern(self) -> None:
+        node = astroid.extract_node(
+            """
+        import xml
+        xml.etree.ElementTree.Test
+        """
+        )
+        message = Message(
+            "no-member", node=node, args=("Module", "xml.etree.ElementTree", "Test", "")
+        )
+        with self.assertAddsMessages(message):
+            self.checker.visit_attribute(node)
+
+    @set_config(ignored_classes=("optparse.Values",))
+    def test_ignored_classes_qualified_name(self) -> None:
+        """Test that ignored-classes supports qualified name for ignoring."""
+        node = astroid.extract_node(
+            """
+        import optparse
+        optparse.Values.lala
+        """
+        )
+        with self.assertNoMessages():
+            self.checker.visit_attribute(node)
+
+    @set_config(ignored_classes=("Values",))
+    def test_ignored_classes_only_name(self) -> None:
+        """Test that ignored_classes works with the name only."""
+        node = astroid.extract_node(
+            """
+        import optparse
+        optparse.Values.lala
+        """
+        )
+        with self.assertNoMessages():
+            self.checker.visit_attribute(node)
+
+    @set_config(suggestion_mode=False)
     @needs_c_extension
-    def test_nomember_on_c_extension_info_msg(self) -> None:
-        node = astroid.extract_node("""
+    def test_nomember_on_c_extension_error_msg(self) -> None:
+        node = astroid.extract_node(
+            """
         from coverage import tracer
         tracer.CTracer  #@
-        """)
-        message = MessageTest(
+        """
+        )
+        message = Message(
+            "no-member", node=node, args=("Module", "coverage.tracer", "CTracer", "")
+        )
+        with self.assertAddsMessages(message):
+            self.checker.visit_attribute(node)
+
+    @set_config(suggestion_mode=True)
+    @needs_c_extension
+    def test_nomember_on_c_extension_info_msg(self) -> None:
+        node = astroid.extract_node(
+            """
+        from coverage import tracer
+        tracer.CTracer  #@
+        """
+        )
+        message = Message(
             "c-extension-no-member",
             node=node,
             args=("Module", "coverage.tracer", "CTracer", ""),
-            confidence=INFERENCE,
-            line=3,
-            col_offset=0,
-            end_line=3,
-            end_col_offset=14,
         )
         with self.assertAddsMessages(message):
             self.checker.visit_attribute(node)
 
-    def test_enum_init_without_arguments_no_crash(self) -> None:
-        """Regression test for issue 11608: Enum __init__ with no parameters."""
-        self.checker.open()
-        node = astroid.extract_node("""
-        from enum import Enum
-
-        class C(Enum):
-            def __init__():
-                pass
-
-        C.A  #@
-        """)
-        message = MessageTest(
-            "no-member",
-            node=node,
-            args=("Class", "C", "A", ""),
-            confidence=INFERENCE,
-            line=8,
-            col_offset=0,
-            end_line=8,
-            end_col_offset=3,
+    @set_config(
+        contextmanager_decorators=(
+            "contextlib.contextmanager",
+            ".custom_contextmanager",
         )
-        with self.assertAddsMessages(message):
-            self.checker.visit_attribute(node)
+    )
+    def test_custom_context_manager(self):
+        """Test that @custom_contextmanager is recognized as configured."""
+        node = astroid.extract_node(
+            """
+        from contextlib import contextmanager
+        def custom_contextmanager(f):
+            return contextmanager(f)
+        @custom_contextmanager
+        def dec():
+            yield
+        with dec():
+            pass
+        """
+        )
+        with self.assertNoMessages():
+            self.checker.visit_with(node)
+
+    def test_invalid_metaclass(self) -> None:
+        module = astroid.parse(
+            """
+        class InvalidAsMetaclass(object):
+            pass
+
+        class FirstInvalid(object, metaclass=int):
+            pass
+
+        class SecondInvalid(object, metaclass=InvalidAsMetaclass):
+            pass
+
+        class ThirdInvalid(object, metaclass=2):
+            pass
+
+        class FourthInvalid(object, metaclass=InvalidAsMetaclass()):
+            pass
+        """
+        )
+        for class_obj, metaclass_name in (
+            ("FourthInvalid", "Instance of .InvalidAsMetaclass"),
+            ("ThirdInvalid", "2"),
+            ("SecondInvalid", "InvalidAsMetaclass"),
+            ("FirstInvalid", "int"),
+        ):
+            classdef = module[class_obj]
+            message = Message(
+                "invalid-metaclass", node=classdef, args=(metaclass_name,)
+            )
+            with self.assertAddsMessages(message):
+                self.checker.visit_classdef(classdef)
+
+    def test_invalid_metaclass_function_metaclasses(self) -> None:
+        module = astroid.parse(
+            """
+        def invalid_metaclass_1(name, bases, attrs):
+            return int
+        def invalid_metaclass_2(name, bases, attrs):
+            return 1
+        class Invalid(metaclass=invalid_metaclass_1):
+            pass
+        class InvalidSecond(metaclass=invalid_metaclass_2):
+            pass
+        """
+        )
+        for class_obj, metaclass_name in (("Invalid", "int"), ("InvalidSecond", "1")):
+            classdef = module[class_obj]
+            message = Message(
+                "invalid-metaclass", node=classdef, args=(metaclass_name,)
+            )
+            with self.assertAddsMessages(message):
+                self.checker.visit_classdef(classdef)
+
+    def test_typing_namedtuple_not_callable_issue1295(self) -> None:
+        module = astroid.parse(
+            """
+        import typing
+        Named = typing.NamedTuple('Named', [('foo', int), ('bar', int)])
+        named = Named(1, 2)
+        """
+        )
+        call = module.body[-1].value
+        callables = call.func.inferred()
+        assert len(callables) == 1
+        assert callables[0].callable()
+        with self.assertNoMessages():
+            self.checker.visit_call(call)
+
+    def test_typing_namedtuple_unsubscriptable_object_issue1295(self) -> None:
+        module = astroid.parse(
+            """
+        import typing
+        MyType = typing.Tuple[str, str]
+        """
+        )
+        subscript = module.body[-1].value
+        with self.assertNoMessages():
+            self.checker.visit_subscript(subscript)
+
+    def test_staticmethod_multiprocessing_call(self) -> None:
+        """Make sure not-callable isn't raised for descriptors
+
+        astroid can't process descriptors correctly so
+        pylint needs to ignore not-callable for them
+        right now
+
+        Test for https://github.com/PyCQA/pylint/issues/1699
+        """
+        call = astroid.extract_node(
+            """
+        import multiprocessing
+        multiprocessing.current_process() #@
+        """
+        )
+        with self.assertNoMessages():
+            self.checker.visit_call(call)
+
+    def test_not_callable_uninferable_property(self) -> None:
+        """Make sure not-callable isn't raised for uninferable
+        properties
+        """
+        call = astroid.extract_node(
+            """
+        class A:
+            @property
+            def call(self):
+                return undefined
+
+        a = A()
+        a.call() #@
+        """
+        )
+        with self.assertNoMessages():
+            self.checker.visit_call(call)
+
+    def test_descriptor_call(self) -> None:
+        call = astroid.extract_node(
+            """
+        def func():
+            pass
+
+        class ADescriptor:
+            def __get__(self, instance, owner):
+                return func
+
+        class AggregateCls:
+            a = ADescriptor()
+
+        AggregateCls().a() #@
+        """
+        )
+        with self.assertNoMessages():
+            self.checker.visit_call(call)
+
+    def test_unknown_parent(self) -> None:
+        """Make sure the callable check does not crash when a node's parent
+        cannot be determined.
+        """
+        call = astroid.extract_node(
+            """
+        def get_num(n):
+            return 2 * n
+        get_num(10)()
+        """
+        )
+        with self.assertAddsMessages(
+            Message("not-callable", node=call, args="get_num(10)")
+        ):
+            self.checker.visit_call(call)
 
 
 class TestTypeCheckerOnDecorators(CheckerTestCase):
-    """Tests for pylint.checkers.typecheck on decorated functions."""
-
+    "Tests for pylint.checkers.typecheck on decorated functions."
     CHECKER_CLASS = typecheck.TypeChecker
 
     def test_issue3882_class_decorators(self) -> None:
@@ -134,42 +391,45 @@ class TestTypeCheckerOnDecorators(CheckerTestCase):
 
     def getitem_on_modules(self) -> None:
         """Mainly validate the code won't crash if we're not having a function."""
-        module = astroid.parse("""
+        module = astroid.parse(
+            """
         import collections
         test = collections[int]
-        """)
+        """
+        )
         subscript = module.body[-1].value
         with self.assertAddsMessages(
-            MessageTest(
+            Message(
                 "unsubscriptable-object",
                 node=subscript.value,
                 args="collections",
                 confidence=UNDEFINED,
-                line=3,
-                col_offset=7,
-                end_line=3,
-                end_col_offset=18,
             )
         ):
             self.checker.visit_subscript(subscript)
 
     def typing_objects_are_subscriptable(self, generic: str) -> None:
-        module = astroid.parse(f"""
+        module = astroid.parse(
+            f"""
         import typing
         test = typing.{generic}[int]
-        """)
+        """
+        )
         subscript = module.body[-1].value
         with self.assertNoMessages():
             self.checker.visit_subscript(subscript)
 
     def decorated_by_a_subscriptable_class(self, decorators: str) -> None:
-        module = astroid.parse(decorators + """
+        module = astroid.parse(
+            decorators
+            + """
         @Subscriptable
         def decorated():
             ...
 
         test = decorated[None]
-        """)
+        """
+        )
         subscript = module.body[-1].value
         with self.assertNoMessages():
             self.checker.visit_subscript(subscript)
@@ -177,25 +437,24 @@ class TestTypeCheckerOnDecorators(CheckerTestCase):
     def decorated_by_subscriptable_then_unsubscriptable_class(
         self, decorators: str
     ) -> None:
-        module = astroid.parse(decorators + """
+        module = astroid.parse(
+            decorators
+            + """
         @Unsubscriptable
         @Subscriptable
         def decorated():
             ...
 
         test = decorated[None]
-        """)
+        """
+        )
         subscript = module.body[-1].value
         with self.assertAddsMessages(
-            MessageTest(
+            Message(
                 "unsubscriptable-object",
                 node=subscript.value,
                 args="decorated",
                 confidence=UNDEFINED,
-                line=18,
-                col_offset=7,
-                end_line=18,
-                end_col_offset=16,
             )
         ):
             self.checker.visit_subscript(subscript)
@@ -203,81 +462,39 @@ class TestTypeCheckerOnDecorators(CheckerTestCase):
     def decorated_by_unsubscriptable_then_subscriptable_class(
         self, decorators: str
     ) -> None:
-        module = astroid.parse(decorators + """
+        module = astroid.parse(
+            decorators
+            + """
         @Subscriptable
         @Unsubscriptable
         def decorated():
             ...
 
         test = decorated[None]
-        """)
+        """
+        )
         subscript = module.body[-1].value
         with self.assertNoMessages():
             self.checker.visit_subscript(subscript)
 
     def decorated_by_an_unsubscriptable_class(self, decorators: str) -> None:
-        module = astroid.parse(decorators + """
+        module = astroid.parse(
+            decorators
+            + """
         @Unsubscriptable
         def decorated():
             ...
 
         test = decorated[None]
-        """)
+        """
+        )
         subscript = module.body[-1].value
         with self.assertAddsMessages(
-            MessageTest(
+            Message(
                 "unsubscriptable-object",
                 node=subscript.value,
                 args="decorated",
                 confidence=UNDEFINED,
-                line=17,
-                col_offset=7,
-                end_line=17,
-                end_col_offset=16,
             )
         ):
             self.checker.visit_subscript(subscript)
-
-
-class TestTypeCheckerStringDistance:
-    """Tests for the _string_distance helper in pylint.checkers.typecheck."""
-
-    def test_string_distance_identical_strings(self) -> None:
-        seq1 = "hi"
-        seq2 = "hi"
-        assert typecheck._string_distance(seq1, seq2, len(seq1), len(seq2)) == 0
-
-        seq1, seq2 = seq2, seq1
-        assert typecheck._string_distance(seq1, seq2, len(seq1), len(seq2)) == 0
-
-    def test_string_distance_empty_string(self) -> None:
-        seq1 = ""
-        seq2 = "hi"
-        assert typecheck._string_distance(seq1, seq2, len(seq1), len(seq2)) == 2
-
-        seq1, seq2 = seq2, seq1
-        assert typecheck._string_distance(seq1, seq2, len(seq1), len(seq2)) == 2
-
-    def test_string_distance_edit_distance_one_character(self) -> None:
-        seq1 = "hi"
-        seq2 = "he"
-        assert typecheck._string_distance(seq1, seq2, len(seq1), len(seq2)) == 1
-
-        seq1, seq2 = seq2, seq1
-        assert typecheck._string_distance(seq1, seq2, len(seq1), len(seq2)) == 1
-
-    def test_string_distance_edit_distance_multiple_similar_characters(self) -> None:
-        seq1 = "hello"
-        seq2 = "yelps"
-        assert typecheck._string_distance(seq1, seq2, len(seq1), len(seq2)) == 3
-
-        seq1, seq2 = seq2, seq1
-        assert typecheck._string_distance(seq1, seq2, len(seq1), len(seq2)) == 3
-
-    def test_string_distance_edit_distance_all_dissimilar_characters(self) -> None:
-        seq1 = "yellow"
-        seq2 = "orange"
-        assert typecheck._string_distance(seq1, seq2, len(seq1), len(seq2)) == 6
-
-        seq1, seq2 = seq2, seq1
-        assert typecheck._string_distance(seq1, seq2, len(seq1), len(seq2)) == 6

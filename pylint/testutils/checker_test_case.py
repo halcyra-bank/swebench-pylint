@@ -1,17 +1,10 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
-
-from __future__ import annotations
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
 
 import contextlib
-from collections.abc import Generator, Iterator
-from typing import Any
-
-from astroid import nodes
+from typing import Dict, Optional, Type
 
 from pylint.testutils.global_test_linter import linter
-from pylint.testutils.output_line import MessageTest
 from pylint.testutils.unittest_linter import UnittestLinter
 from pylint.utils import ASTWalker
 
@@ -19,66 +12,29 @@ from pylint.utils import ASTWalker
 class CheckerTestCase:
     """A base testcase class for unit testing individual checker classes."""
 
-    # TODO: Figure out way to type this as type[BaseChecker] while also
-    # setting self.checker correctly.
-    CHECKER_CLASS: Any
-    CONFIG: dict[str, Any] = {}
+    CHECKER_CLASS: Optional[Type] = None
+    CONFIG: Dict = {}
 
-    def setup_method(self) -> None:
+    def setup_method(self):
         self.linter = UnittestLinter()
-        self.checker = self.CHECKER_CLASS(self.linter)
+        self.checker = self.CHECKER_CLASS(self.linter)  # pylint: disable=not-callable
         for key, value in self.CONFIG.items():
-            setattr(self.checker.linter.config, key, value)
+            setattr(self.checker.config, key, value)
         self.checker.open()
 
     @contextlib.contextmanager
-    def assertNoMessages(self) -> Iterator[None]:
+    def assertNoMessages(self):
         """Assert that no messages are added by the given method."""
         with self.assertAddsMessages():
             yield
 
     @contextlib.contextmanager
-    def assertDoesNotAddMessages(self, *message_ids: str) -> Generator[None]:
-        """Assert that none of the given message IDs are emitted by the checker.
-
-        Unlike ``assertNoMessages``, other messages may still be emitted.
-        Only the specified message IDs are checked to be absent.
-        """
-        if not message_ids:
-            raise TypeError(
-                "assertDoesNotAddMessages requires at least one message ID argument"
-            )
-        exception_raised = False
-        try:
-            yield
-        except Exception:
-            exception_raised = True
-            raise
-        finally:
-            got = self.linter.release_messages()
-            if not exception_raised:
-                emitted_ids = {m.msg_id for m in got}
-                for unwanted_id in message_ids:
-                    if unwanted_id in emitted_ids:
-                        got_str = "\n".join(repr(m) for m in got)
-                        raise AssertionError(
-                            f"Message '{unwanted_id}' was not expected to be emitted"
-                            f" but it was found among the actual messages:\n\n{got_str}\n"
-                        )
-
-    @contextlib.contextmanager
-    def assertAddsMessages(
-        self, *messages: MessageTest, ignore_position: bool = False
-    ) -> Generator[None]:
+    def assertAddsMessages(self, *messages):
         """Assert that exactly the given method adds the given messages.
 
         The list of messages must exactly match *all* the messages added by the
         method. Additionally, we check to see whether the args in each message can
         actually be substituted into the message string.
-
-        Using the keyword argument `ignore_position`, all checks for position
-        arguments (line, col_offset, ...) will be skipped. This can be used to
-        just test messages for the correct node.
         """
         yield
         got = self.linter.release_messages()
@@ -89,26 +45,10 @@ class CheckerTestCase:
             "Expected messages did not match actual.\n"
             f"\nExpected:\n{expected}\n\nGot:\n{got_str}\n"
         )
+        assert got == list(messages), msg
 
-        assert len(messages) == len(got), msg
-
-        for expected_msg, gotten_msg in zip(messages, got):
-            assert expected_msg.msg_id == gotten_msg.msg_id, msg
-            assert expected_msg.node == gotten_msg.node, msg
-            assert expected_msg.args == gotten_msg.args, msg
-            assert expected_msg.confidence == gotten_msg.confidence, msg
-
-            if ignore_position:
-                # Do not check for line, col_offset etc...
-                continue
-
-            assert expected_msg.line == gotten_msg.line, msg
-            assert expected_msg.col_offset == gotten_msg.col_offset, msg
-            assert expected_msg.end_line == gotten_msg.end_line, msg
-            assert expected_msg.end_col_offset == gotten_msg.end_col_offset, msg
-
-    def walk(self, node: nodes.NodeNG) -> None:
-        """Recursive walk on the given node."""
+    def walk(self, node):
+        """recursive walk on the given node"""
         walker = ASTWalker(linter)
         walker.add_checker(self.checker)
         walker.walk(node)

@@ -1,12 +1,12 @@
 """Test abstract-method warning."""
+from __future__ import print_function
 
-
-# pylint: disable=missing-docstring
-# pylint: disable=too-few-public-methods
+# pylint: disable=missing-docstring, no-init, no-self-use
+# pylint: disable=too-few-public-methods, useless-object-inheritance
 import abc
 
 
-class Abstract(abc.ABC):
+class Abstract(object):
     def aaaa(self):
         """should be overridden in concrete class"""
         raise NotImplementedError()
@@ -16,7 +16,7 @@ class Abstract(abc.ABC):
         raise NotImplementedError()
 
 
-class AbstractB(Abstract, abc.ABC):
+class AbstractB(Abstract):
     """Abstract class.
 
     this class is checking that it does not output an error msg for
@@ -44,45 +44,14 @@ class AbstractD(AbstractB, metaclass=abc.ABCMeta):
     """
 
 
-class ConcreteA(AbstractC):  # [abstract-method, abstract-method, abstract-method]
-    """
-    Incomplete concrete class.
-
-    Should trigger a warning for unimplemented abstract
-    methods due to lack of explicit abc.ABC inheritance.
-    """
-
-
-class ConcreteB(Abstract):  # [abstract-method]
-    """
-    Incomplete concrete class.
-
-    Should trigger a warning for unimplemented abstract
-    methods due to lack of explicit abc.ABC inheritance.
-    """
+class Concrete(Abstract): # [abstract-method]
+    """Concrete class"""
 
     def aaaa(self):
-        """overridden form Abstract"""
+        """overidden form Abstract"""
 
 
-class ConcreteC(AbstractC):
-    """
-    Complete concrete class
-
-    Should not trigger a warning as all
-    abstract methods are implemented.
-    """
-    def aaaa(self):
-        """overridden form Abstract"""
-
-    def bbbb(self):
-        """overridden form Abstract"""
-
-    def cccc(self):
-        """overridden form AbstractB"""
-
-
-class Structure(metaclass=abc.ABCMeta):
+class Structure(object, metaclass=abc.ABCMeta):
     @abc.abstractmethod
     def __iter__(self):
         pass

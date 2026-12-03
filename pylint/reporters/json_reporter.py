@@ -1,207 +1,55 @@
+# Copyright (c) 2014 Vlad Temian <vladtemian@gmail.com>
+# Copyright (c) 2015-2020 Claudiu Popa <pcmanticore@gmail.com>
+# Copyright (c) 2015 Ionel Cristian Maries <contact@ionelmc.ro>
+# Copyright (c) 2017 guillaume2 <guillaume.peillex@gmail.col>
+# Copyright (c) 2019-2021 Pierre Sassoulas <pierre.sassoulas@gmail.com>
+# Copyright (c) 2019 Hugo van Kemenade <hugovk@users.noreply.github.com>
+# Copyright (c) 2020 hippo91 <guillaume.peillex@gmail.com>
+# Copyright (c) 2020 Clément Pit-Claudel <cpitclaudel@users.noreply.github.com>
+# Copyright (c) 2021 Marc Mueller <30130371+cdce8p@users.noreply.github.com>
+
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
 
-"""JSON reporter."""
-
-from __future__ import annotations
-
+"""JSON reporter"""
 import json
-from typing import TYPE_CHECKING, TypedDict
 
-from pylint.interfaces import CONFIDENCE_MAP, UNDEFINED
-from pylint.message import Message
+from pylint.interfaces import IReporter
 from pylint.reporters.base_reporter import BaseReporter
-from pylint.typing import MessageLocationTuple
-
-if TYPE_CHECKING:
-    from pylint.lint.pylinter import PyLinter
-    from pylint.reporters.ureports.nodes import Section
-
-# Since message-id is an invalid name we need to use the alternative syntax
-OldJsonExport = TypedDict(
-    "OldJsonExport",
-    {
-        "type": str,
-        "module": str,
-        "obj": str,
-        "line": int,
-        "column": int,
-        "endLine": int | None,
-        "endColumn": int | None,
-        "path": str,
-        "symbol": str,
-        "message": str,
-        "message-id": str,
-    },
-)
 
 
 class JSONReporter(BaseReporter):
-    """Report messages and layouts in JSON.
+    """Report messages and layouts in JSON."""
 
-    Consider using JSON2Reporter instead, as it is superior and this reporter
-    is no longer maintained.
-    """
-
+    __implements__ = IReporter
     name = "json"
     extension = "json"
 
-    def display_messages(self, layout: Section | None) -> None:
-        """Launch layouts display."""
-        json_dumpable = [self.serialize(message) for message in self.messages]
+    def display_messages(self, layout):
+        """Launch layouts display"""
+        json_dumpable = [
+            {
+                "type": msg.category,
+                "module": msg.module,
+                "obj": msg.obj,
+                "line": msg.line,
+                "column": msg.column,
+                "path": msg.path,
+                "symbol": msg.symbol,
+                "message": msg.msg or "",
+                "message-id": msg.msg_id,
+            }
+            for msg in self.messages
+        ]
         print(json.dumps(json_dumpable, indent=4), file=self.out)
 
-    def display_reports(self, layout: Section) -> None:
+    def display_reports(self, layout):
         """Don't do anything in this reporter."""
 
-    def _display(self, layout: Section) -> None:
+    def _display(self, layout):
         """Do nothing."""
 
-    @staticmethod
-    def serialize(message: Message) -> OldJsonExport:
-        return {
-            "type": message.category,
-            "module": message.module,
-            "obj": message.obj,
-            "line": message.line,
-            "column": message.column,
-            "endLine": message.end_line,
-            "endColumn": message.end_column,
-            "path": message.path,
-            "symbol": message.symbol,
-            "message": message.msg or "",
-            "message-id": message.msg_id,
-        }
 
-    @staticmethod
-    def deserialize(message_as_json: OldJsonExport) -> Message:
-        return Message(
-            msg_id=message_as_json["message-id"],
-            symbol=message_as_json["symbol"],
-            msg=message_as_json["message"],
-            location=MessageLocationTuple(
-                abspath=message_as_json["path"],
-                path=message_as_json["path"],
-                module=message_as_json["module"],
-                obj=message_as_json["obj"],
-                line=message_as_json["line"],
-                column=message_as_json["column"],
-                end_line=message_as_json["endLine"],
-                end_column=message_as_json["endColumn"],
-            ),
-            confidence=UNDEFINED,
-        )
-
-
-class JSONMessage(TypedDict):
-    type: str
-    message: str
-    messageId: str
-    symbol: str
-    confidence: str
-    module: str
-    path: str
-    absolutePath: str
-    line: int
-    endLine: int | None
-    column: int
-    endColumn: int | None
-    obj: str
-
-
-class JSONStatistics(TypedDict):
-    messageTypeCount: dict[str, int]
-    modulesLinted: int
-    score: float | str
-
-
-class JSON2Reporter(BaseReporter):
-    name = "json2"
-    extension = "json2"
-
-    def display_reports(self, layout: Section) -> None:
-        """Don't do anything in this reporter."""
-
-    def _display(self, layout: Section) -> None:
-        """Do nothing."""
-
-    def display_messages(self, layout: Section | None) -> None:
-        """Launch layouts display."""
-        output = {
-            "messages": [self.serialize(message) for message in self.messages],
-            "statistics": self.serialize_stats(),
-        }
-        print(json.dumps(output, indent=4), file=self.out)
-
-    @staticmethod
-    def serialize(message: Message) -> JSONMessage:
-        return JSONMessage(
-            type=message.category,
-            symbol=message.symbol,
-            message=message.msg or "",
-            messageId=message.msg_id,
-            confidence=message.confidence.name,
-            module=message.module,
-            obj=message.obj,
-            line=message.line,
-            column=message.column,
-            endLine=message.end_line,
-            endColumn=message.end_column,
-            path=message.path,
-            absolutePath=message.abspath,
-        )
-
-    @staticmethod
-    def deserialize(message_as_json: JSONMessage) -> Message:
-        return Message(
-            msg_id=message_as_json["messageId"],
-            symbol=message_as_json["symbol"],
-            msg=message_as_json["message"],
-            location=MessageLocationTuple(
-                abspath=message_as_json["absolutePath"],
-                path=message_as_json["path"],
-                module=message_as_json["module"],
-                obj=message_as_json["obj"],
-                line=message_as_json["line"],
-                column=message_as_json["column"],
-                end_line=message_as_json["endLine"],
-                end_column=message_as_json["endColumn"],
-            ),
-            confidence=CONFIDENCE_MAP[message_as_json["confidence"]],
-        )
-
-    def serialize_stats(self) -> JSONStatistics:
-        """Serialize the linter stats into something JSON dumpable."""
-        stats = self.linter.stats
-
-        counts_dict = {
-            "fatal": stats.fatal,
-            "error": stats.error,
-            "warning": stats.warning,
-            "refactor": stats.refactor,
-            "convention": stats.convention,
-            "info": stats.info,
-        }
-
-        # Calculate score based on the evaluation option
-        evaluation = self.linter.config.evaluation
-        try:
-            note: float = eval(  # pylint: disable=eval-used
-                evaluation, {}, {**counts_dict, "statement": stats.statement or 1}
-            )
-        except Exception as ex:  # pylint: disable=broad-except
-            score: float | str = f"An exception occurred while rating: {ex}"
-        else:
-            score = note
-
-        return {
-            "messageTypeCount": counts_dict,
-            "modulesLinted": len(stats.by_module),
-            "score": score,
-        }
-
-
-def register(linter: PyLinter) -> None:
+def register(linter):
+    """Register the reporter classes with the linter."""
     linter.register_reporter(JSONReporter)
-    linter.register_reporter(JSON2Reporter)

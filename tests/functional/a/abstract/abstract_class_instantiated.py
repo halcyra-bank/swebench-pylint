@@ -4,31 +4,31 @@ abstract methods.
 """
 
 # pylint: disable=too-few-public-methods, missing-docstring
-# pylint: disable=abstract-method, import-error
+# pylint: disable=abstract-method, import-error, useless-object-inheritance
 
 import abc
 import weakref
 from lala import Bala
 
 
-class GoodClass(metaclass=abc.ABCMeta):
+class GoodClass(object, metaclass=abc.ABCMeta):
     pass
 
-class SecondGoodClass(metaclass=abc.ABCMeta):
+class SecondGoodClass(object, metaclass=abc.ABCMeta):
     def test(self):
         """ do nothing. """
 
-class ThirdGoodClass(metaclass=abc.ABCMeta):
+class ThirdGoodClass(object, metaclass=abc.ABCMeta):
     """ This should not raise the warning. """
     def test(self):
         raise NotImplementedError()
 
-class BadClass(metaclass=abc.ABCMeta):
+class BadClass(object, metaclass=abc.ABCMeta):
     @abc.abstractmethod
     def test(self):
         """ do nothing. """
 
-class SecondBadClass(metaclass=abc.ABCMeta):
+class SecondBadClass(object, metaclass=abc.ABCMeta):
     @property
     @abc.abstractmethod
     def test(self):
@@ -38,7 +38,7 @@ class ThirdBadClass(SecondBadClass):
     pass
 
 
-class Structure(metaclass=abc.ABCMeta):
+class Structure(object, metaclass=abc.ABCMeta):
     @abc.abstractmethod
     def __iter__(self):
         pass
@@ -65,7 +65,7 @@ class Hashable(Structure):
 
 
 class Iterator(Structure):
-    def keys(self):
+    def keys(self): # pylint: disable=no-self-use
         return iter([1, 2, 3])
 
     __iter__ = keys
@@ -112,12 +112,12 @@ def main():
 
 
 if 1: # pylint: disable=using-constant-test
-    class FourthBadClass(metaclass=abc.ABCMeta):
+    class FourthBadClass(object, metaclass=abc.ABCMeta):
 
         def test(self):
             pass
 else:
-    class FourthBadClass(metaclass=abc.ABCMeta):
+    class FourthBadClass(object, metaclass=abc.ABCMeta):
 
         @abc.abstractmethod
         def test(self):

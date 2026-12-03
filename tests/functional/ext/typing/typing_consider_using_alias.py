@@ -3,13 +3,7 @@
 'py-version' needs to be set to '3.7' or '3.8' and 'runtime-typing=no'.
 With 'from __future__ import annotations' present.
 """
-
-# pylint: disable=missing-docstring,invalid-name,unused-argument,line-too-long,unnecessary-direct-lambda-call
-
-# Disabled because of a bug with pypy 3.8 see
-# https://github.com/pylint-dev/pylint/pull/7918#issuecomment-1352737369
-# pylint: disable=multiple-statements
-
+# pylint: disable=missing-docstring,invalid-name,unused-argument,line-too-long
 from __future__ import annotations
 
 import collections
@@ -17,7 +11,7 @@ import collections.abc
 import typing
 from collections.abc import Awaitable
 from dataclasses import dataclass
-from typing import Dict, List, Set, Union, TypedDict, Callable, Tuple, Type
+from typing import Dict, List, Set, Union, TypedDict
 
 var1: typing.Dict[str, int]  # [consider-using-alias]
 var2: List[int]  # [consider-using-alias]
@@ -28,6 +22,7 @@ var6: typing.Iterable[int]  # [consider-using-alias]
 var7: typing.Hashable  # [consider-using-alias]
 var8: typing.ContextManager[str]  # [consider-using-alias]
 var9: typing.Pattern[str]  # [consider-using-alias]
+var10: typing.re.Match[str]  # [consider-using-alias]
 var11: list[int]
 var12: collections.abc
 var13: Awaitable[None]
@@ -37,14 +32,6 @@ Alias1 = Set[int]
 Alias2 = Dict[int, List[int]]
 Alias3 = Union[int, typing.List[str]]
 Alias4 = List  # [consider-using-alias]
-
-var21: Type[object]  # [consider-using-alias]
-var22: Tuple[str]  # [consider-using-alias]
-var23: Callable[..., str]  # [consider-using-alias]
-var31: type[object]
-var32: tuple[str]
-var33: collections.abc.Callable[..., str]
-
 
 def func1(arg1: List[int], /, *args: List[int], arg2: set[int], **kwargs: Dict[str, int]) -> typing.Tuple[int]:
     # -1:[consider-using-alias,consider-using-alias,consider-using-alias,consider-using-alias]

@@ -1,10 +1,11 @@
 # pylint: disable=invalid-name,too-many-public-methods,attribute-defined-outside-init
-# pylint: disable=too-few-public-methods,deprecated-module,consider-using-max-builtin
+# pylint: disable= useless-object-inheritance,too-few-public-methods
 """This module demonstrates a possible problem of pyLint with calling __init__ s
 from inherited classes.
 Initializations done there are not considered, which results in Error E0203 for
 self.cookedq."""
 
+from __future__ import print_function
 
 import telnetlib
 
@@ -36,7 +37,7 @@ class SeeTelnet(telnetlib.Telnet):
             if len(match) > maxLength:
                 maxLength = len(match)
 
-class Base:
+class Base(object):
     """bla bla"""
     dougloup_papa = None
 
@@ -65,7 +66,7 @@ class Derived(Base):
         self.dougloup_moi = True
 
 
-class QoSALConnection:
+class QoSALConnection(object):
     """blabla"""
 
     _the_instance = None
@@ -78,8 +79,8 @@ class QoSALConnection:
     def __init__(self):
         pass
 
-class DefinedOutsideInit:
-    """use_attr is seen as the method defining attr because it's in
+class DefinedOutsideInit(object):
+    """use_attr is seen as the method defining attr because its in
     first position
     """
     def __init__(self):

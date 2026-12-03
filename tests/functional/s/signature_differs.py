@@ -1,6 +1,6 @@
-# pylint: disable=too-few-public-methods, missing-docstring
+# pylint: disable=too-few-public-methods, missing-docstring, no-self-use, useless-object-inheritance
 
-class Abcd:
+class Abcd(object):
 
     def __init__(self):
         self.aarg = False

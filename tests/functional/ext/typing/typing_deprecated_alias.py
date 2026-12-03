@@ -2,13 +2,13 @@
 
 'py-version' needs to be set to >= '3.9'.
 """
-# pylint: disable=missing-docstring,invalid-name,unused-argument,line-too-long,unsubscriptable-object,unnecessary-direct-lambda-call
+# pylint: disable=missing-docstring,invalid-name,unused-argument,line-too-long,unsubscriptable-object
 import collections
 import collections.abc
 import typing
 from collections.abc import Awaitable
 from dataclasses import dataclass
-from typing import Dict, List, Set, Union, TypedDict, Callable, Tuple, Type
+from typing import Dict, List, Set, Union, TypedDict
 
 var1: typing.Dict[str, int]  # [deprecated-typing-alias]
 var2: List[int]  # [deprecated-typing-alias]
@@ -19,6 +19,7 @@ var6: typing.Iterable[int]  # [deprecated-typing-alias]
 var7: typing.Hashable  # [deprecated-typing-alias]
 var8: typing.ContextManager[str]  # [deprecated-typing-alias]
 var9: typing.Pattern[str]  # [deprecated-typing-alias]
+var10: typing.re.Match[str]  # [deprecated-typing-alias]
 var11: list[int]
 var12: collections.abc
 var13: Awaitable[None]
@@ -28,14 +29,6 @@ Alias1 = Set[int]  # [deprecated-typing-alias]
 Alias2 = Dict[int, List[int]]  # [deprecated-typing-alias,deprecated-typing-alias]
 Alias3 = Union[int, typing.List[str]]  # [deprecated-typing-alias]
 Alias4 = List  # [deprecated-typing-alias]
-
-var21: Type[object]  # [deprecated-typing-alias]
-var22: Tuple[str]  # [deprecated-typing-alias]
-var23: Callable[..., str]  # [deprecated-typing-alias]
-var31: type[object]
-var32: tuple[str]
-var33: collections.abc.Callable[..., str]
-
 
 def func1(arg1: List[int], /, *args: List[int], arg2: set[int], **kwargs: Dict[str, int]) -> typing.Tuple[int]:
     # -1:[deprecated-typing-alias,deprecated-typing-alias,deprecated-typing-alias,deprecated-typing-alias]

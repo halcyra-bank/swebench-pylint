@@ -3,6 +3,7 @@ from data.suppliermodule_test import Interface, DoNothing, DoNothing2
 
 class Ancestor:
     """ Ancestor method """
+    __implements__ = (Interface,)
     cls_member = DoNothing()
 
     def __init__(self, value):
@@ -27,14 +28,3 @@ class Specialization(Ancestor):
         self._id = _id
         self.relation = DoNothing()
         self.relation2 = relation2
-
-    @classmethod
-    def from_value(cls, value: int):
-        return cls(value, 0, DoNothing2())
-
-    @staticmethod
-    def transform_value(value: int) -> int:
-        return value * 2
-
-    def increment_value(self) -> None:
-        self.set_value(self.get_value() + 1)

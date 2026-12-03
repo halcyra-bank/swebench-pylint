@@ -1,6 +1,4 @@
-# pylint: disable=missing-docstring, invalid-name, too-few-public-methods, line-too-long, unused-argument, protected-access
-from functools import partialmethod
-
+# pylint: disable=missing-docstring, invalid-name, too-few-public-methods, no-self-use, line-too-long, unused-argument, protected-access
 
 class AnotherClass():
     def __test(self):  # [unused-private-member]
@@ -106,10 +104,10 @@ k = Klass()
 print(k.twentyone)
 print(k.ninetyfive)
 
-# https://github.com/pylint-dev/pylint/issues/4657
+# https://github.com/PyCQA/pylint/issues/4657
 # Mutation of class member with cls should not fire a false-positive
 class FalsePositive4657:
-    """False positive tests for 4657"""
+    """False positivie tests for 4657"""
     __attr_a = None
     __attr_b = 'b'
 
@@ -140,7 +138,7 @@ class FalsePositive4657:
         return cls.__attr_c  # [undefined-variable]
 
 
-# https://github.com/pylint-dev/pylint/issues/4668
+# https://github.com/PyCQA/pylint/issues/4668
 # Attributes assigned within __new__() has to be processed as part of the class
 class FalsePositive4668:
     # pylint: disable=protected-access, no-member, unreachable
@@ -166,7 +164,7 @@ class FalsePositive4668:
         return self.func(*self.__args)
 
 
-# https://github.com/pylint-dev/pylint/issues/4673
+# https://github.com/PyCQA/pylint/issues/4673
 # Nested functions shouldn't cause a false positive if they are properly used
 class FalsePositive4673:
     """ The testing class """
@@ -207,7 +205,7 @@ class FalsePositive4673:
         return fn_to_return
 
 
-# https://github.com/pylint-dev/pylint/issues/4755
+# https://github.com/PyCQA/pylint/issues/4755
 # Nested attributes shouldn't cause crash
 class Crash4755Context:
     def __init__(self):
@@ -223,7 +221,7 @@ class Crash4755Command:
             print(message)
 
 
-# https://github.com/pylint-dev/pylint/issues/4681
+# https://github.com/PyCQA/pylint/issues/4681
 # Accessing attributes of the class using the class name should not result in a false positive
 # as long as it is used within the class
 class FalsePositive4681:
@@ -244,46 +242,9 @@ class FalsePositive4681:
             FalsePositive4681.__instance = False  # This should be fine
             FalsePositive4681.__should_cause_error = False  # [unused-private-member]
 
-# Accessing attributes of the class using `cls` should not result in a false positive
-# as long as it is used within the class
-class FalsePositive4681b:
-    __instance = None
-
-    @classmethod  # Use class method here
-    def instance(cls):
-        if cls.__instance is None:
-            cls()
-        return cls.__instance
-
-    def __init__(self):
-        try:
-            FalsePositive4681b.__instance = 42  # This should be fine
-        except Exception:  # pylint: disable=broad-except
-            print("Error")
-            FalsePositive4681b.__instance = False  # This should be fine
-
-
-# https://github.com/pylint-dev/pylint/issues/4849
-# Accessing private static methods from classmethods via `cls` should not result in a
-# false positive
-class FalsePositive4849:
-    @staticmethod
-    def __private_method():
-        """Is private and does nothing."""
-
-    # This should already be covered by `HasUnusedInClass`
-    @staticmethod
-    def __unused_private_method():  # [unused-private-member]
-        """Is not used."""
-
-    @classmethod
-    def use_private_method(cls):
-        """Calls private method."""
-        cls.__private_method()  # This should pass
-
 
 class Pony:
-    """https://github.com/pylint-dev/pylint/issues/4837"""
+    """https://github.com/PyCQA/pylint/issues/4837"""
     __defaults = {}
     __defaults_set = False
 
@@ -302,52 +263,3 @@ class Pony:
 
 def lookup_attribute(mapping, key):
     return mapping[key]
-
-
-# Test for regression on checking __class__ attribute
-# See: https://github.com/pylint-dev/pylint/issues/5261
-class Foo:
-    __ham = 1
-
-    def method(self):
-        print(self.__class__.__ham)
-
-
-# https://github.com/pylint-dev/pylint/issues/4756
-# Check for false positives emitted when private functions are not referenced in the class body
-# with standard calls but passed as arguments to other functions.
-class FalsePositive4756a:
-    def __bar(self, x):
-        print(x)
-    fizz = partialmethod(__bar, 'fizz')
-test = FalsePositive4756a()
-test.fizz()
-
-class FalsePositive4756b:
-    def __get_prop(self):
-        pass
-
-    def __set_prop(self, value):
-        pass
-
-    def __del_prop(self):
-        pass
-
-    prop = property(__get_prop, __set_prop, __del_prop)
-
-
-class TypeSelfCallInMethod:
-    """Regression test for issue 5569"""
-    @classmethod
-    def b(cls) -> None:
-        cls.__a = ''  # [unused-private-member]
-
-    def a(self):
-        return type(self).__a
-
-
-class Item:
-    """Regression test for https://github.com/pylint-dev/pylint/issues/6709"""
-    def __init__(self, parent):
-        self.__parent: Item = parent
-        self.__item = self.__parent.__item  # [unused-private-member]

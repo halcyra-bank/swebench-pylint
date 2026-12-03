@@ -1,5 +1,4 @@
-# pylint: disable=unused-import,multiple-imports,missing-docstring,invalid-name,too-few-public-methods
-# pylint: disable=comparison-of-constants
+# pylint: disable=unused-import,multiple-imports,no-self-use,missing-docstring,invalid-name,too-few-public-methods
 
 import abc
 
@@ -27,7 +26,7 @@ class C:
     import tokenize  # [import-outside-toplevel]
 
     def j(self):
-        import trace  # [import-outside-toplevel]
+        import turtle  # [import-outside-toplevel]
 
 
 def k(flag):
@@ -41,11 +40,3 @@ def j():
 
 def m():
     from math import sin as sign, cos as cosplay  # [import-outside-toplevel]
-
-
-# Test allow-any-import-level setting
-def n():
-    import astroid
-
-def o():
-    import notastroid  # [import-error, import-outside-toplevel]

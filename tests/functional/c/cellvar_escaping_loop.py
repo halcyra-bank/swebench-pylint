@@ -1,6 +1,6 @@
-# pylint: disable=unnecessary-comprehension,missing-docstring,too-few-public-methods,unnecessary-direct-lambda-call
+# pylint: disable= unnecessary-comprehension,missing-docstring,too-few-public-methods
 """Tests for loopvar-in-closure."""
-
+from __future__ import print_function
 
 from enum import Enum
 
@@ -72,7 +72,7 @@ def good_case9():
 
 
 def good_case10():
-    """Ignore when a loop variable is shadowed by an inner function"""
+    """Ignore when a loop variable is showdowed by an inner function"""
     lst = []
     for i in range(10):  # pylint: disable=unused-variable
         def func():
@@ -92,22 +92,6 @@ def good_case_issue3107():
     for i in [[2], [3]]:
         next(filter(lambda j, ix=i[0]: j == ix, [1, 3]))
 
-
-def good_case_issue_5012():
-    """Eager binding of cell variable when used as the default value of a keyword-only argument.
-    https://github.com/pylint-dev/pylint/issues/5012
-    """
-    funs = []
-    for i in range(5):
-        def func(*, _i=i):
-            print(_i)
-        funs.append(func)
-
-        def func2(_i=i):
-            print(_i)
-        funs.append(func2)
-
-    return funs
 
 def bad_case():
     """Closing over a loop variable."""

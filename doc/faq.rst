@@ -1,104 +1,207 @@
+.. -*- coding: utf-8 -*-
+
 .. _faq:
 
 ==========================
 Frequently Asked Questions
 ==========================
 
-How do I install Pylint?
-------------------------
+1. About Pylint
+===============
 
-.. include:: short_text_installation.rst
+1.1 What is Pylint?
+--------------------
 
-How do I contribute to Pylint?
-------------------------------
+Pylint is a `static code checker`_, meaning it can analyse your code without
+actually running it. Pylint checks for errors, tries to enforce a coding
+standard, and tries to enforce a coding style.
 
-.. include:: short_text_contribute.rst
+.. _`static code checker`: https://en.wikipedia.org/wiki/Static_code_analysis
 
 
-Does Pylint follow a versioning scheme?
-----------------------------------------
+2. Installation
+===============
 
-See :ref:`upgrading pylint in the installation guide <upgrading_pylint>`.
+2.1 How do I install Pylint?
+----------------------------
 
-How do I find the name corresponding to a specific command line option?
------------------------------------------------------------------------
+Everything should be explained on :ref:`installation`.
 
-See :ref:`the configuration documentation <all-configurations-options>`.
+2.2 What kind of versioning system does Pylint use?
+---------------------------------------------------
 
-What is the format of the configuration file?
----------------------------------------------
+Pylint uses git. To get the latest version of Pylint from the repository, simply invoke ::
 
-The configuration file can be an ``ini`` or ``toml`` file. See the :ref:`exhaustive list of possible options <all-options>`.
+    git clone https://github.com/PyCQA/pylint
 
-How to disable a particular message?
-------------------------------------
+.. _git: https://git-scm.com/
+
+2.3 What are Pylint's dependencies?
+-----------------------------------
+
+Pylint depends on astroid_ and a couple of other packages.
+See the following section for details on what versions of Python are
+supported.
+
+.. _`astroid`: https://github.com/PyCQA/astroid
+
+2.4 What versions of Python is Pylint supporting?
+--------------------------------------------------
+
+The supported running environment since Pylint 2.7.X is Python 3.6+.
+
+
+3. Running Pylint
+=================
+
+3.1 Can I give pylint a file as an argument instead of a module?
+-----------------------------------------------------------------
+
+Pylint expects the name of a package or module as its argument. As a
+convenience, you can give it a file name if it's possible to guess a module name from
+the file's path using the python path. Some examples :
+
+"pylint mymodule.py" should always work since the current working
+directory is automatically added on top of the python path
+
+"pylint directory/mymodule.py" will work if "directory" is a python
+package (i.e. has an __init__.py file), an implicit namespace package
+or if "directory" is in the python path.
+
+"pylint /whatever/directory/mymodule.py" will work if either:
+
+    - "/whatever/directory" is in the python path
+
+    - your cwd is "/whatever/directory"
+
+    - "directory" is a python package and "/whatever" is in the python
+          path
+
+        - "directory" is an implicit namespace package and is in the python path.
+
+    - "directory" is a python package and your cwd is "/whatever" and so
+          on...
+
+3.2 Where is the persistent data stored to compare between successive runs?
+----------------------------------------------------------------------------
+
+Analysis data are stored as a pickle file in a directory which is
+localized using the following rules:
+
+* value of the PYLINTHOME environment variable if set
+
+* "pylint" subdirectory of the user's XDG_CACHE_HOME if the environment variable is set, otherwise
+
+        - Linux: "~/.cache/pylint"
+
+        - Mac OS X: "~/Library/Caches/pylint"
+
+        - Windows: "C:\Users\<username>\AppData\Local\pylint"
+
+* ".pylint.d" directory in the current directory
+
+3.3 How do I find the option name (for pylintrc) corresponding to a specific command line option?
+--------------------------------------------------------------------------------------------------------
+
+You can generate a sample pylintrc file with --generate-rcfile
+Every option present on the command line before this will be included in
+the rc file
+
+For example::
+
+    pylint --disable=bare-except,invalid-name --class-rgx='[A-Z][a-z]+' --generate-rcfile
+
+3.4 I'd rather not run Pylint from the command line. Can I integrate it with my editor?
+---------------------------------------------------------------------------------------
+
+Much probably. Read :ref:`ide-integration`
+
+
+4. Message Control
+==================
+
+4.1 How to disable a particular message?
+-----------------------------------------------------------
+
+For a single line : Add ``#pylint: disable=some-message,another-one`` at the
+end of the desired line of code. Since Pylint 2.10 you can also use
+``#pylint: disable-next=...`` on the line just above the problem.
+``...`` in the following example is a short hand for the list of
+messages you want to disable.
+
+For larger disable : You can add ``#pylint: disable=...`` at the block level to
+disable for the block. It's possible to enable for the reminder of the block
+with ``#pylint: enable=...`` A block is either a scope (say a function, a module),
+or a multiline statement (try, finally, if statements, for loops).
+`It's currently impossible to disable inside an else block`_
 
 Read :ref:`message-control` for details and examples.
 
-Pylint gave my code a negative rating out of ten. That can't be right!
-----------------------------------------------------------------------
+.. _`It's currently impossible to disable inside an else block`: https://github.com/PyCQA/pylint/issues/872
 
-Prior to Pylint 2.13.0, the score formula used by default had no lower
-bound. The new default score formula is ::
+4.2 Is there a way to disable a message for a particular module only?
+---------------------------------------------------------------------
 
-    max(0, 0 if fatal else 10.0 - ((float(5 * error + warning + refactor + convention) / statement) * 10))
+Yes, you can disable or enable (globally disabled) messages at the
+module level by adding the corresponding option in a comment at the
+top of the file: ::
 
-If your project contains a configuration file created by an earlier version of
-Pylint, you can set ``evaluation`` to the above expression to get the new
-behavior. Likewise, since negative values are still technically supported,
-``evaluation`` can be set to a version of the above expression that does not
-enforce a floor of zero.
+    # pylint: disable=wildcard-import, method-hidden
+    # pylint: enable=too-many-lines
 
-How do I avoid getting unused argument warnings for API I do not control?
--------------------------------------------------------------------------
+4.3 How can I tell Pylint to never check a given module?
+--------------------------------------------------------
 
-Prefix (ui) the callback's name by `cb_` (callback), as in cb_onclick(...). By
+Add ``#pylint: skip-file`` at the beginning of the module.
+
+In order to ease finding which modules are ignored an Information-level message
+`file-ignored` is emitted.
+
+4.4 Do I have to remember all these numbers?
+--------------------------------------------
+
+No, you can use symbolic names for messages::
+
+    # pylint: disable=fixme, line-too-long
+
+
+4.5 I have a callback function where I have no control over received arguments. How do I avoid getting unused argument warnings?
+----------------------------------------------------------------------------------------------------------------------------------
+
+Prefix (ui) the callback's name by `cb_`, as in cb_onclick(...). By
 doing so arguments usage won't be checked. Another solution is to
 use one of the names defined in the "dummy-variables" configuration
 variable for unused argument ("_" and "dummy" by default).
 
+4.6 What is the format of the configuration file?
+---------------------------------------------------
 
-Why are there a bunch of messages disabled by default?
-------------------------------------------------------
+Pylint uses ConfigParser from the standard library to parse the configuration
+file.  It means that if you need to disable a lot of messages, you can use
+tricks like: ::
 
-Either because they are prone to false positives or that they are opinionated enough
-to not be included as default messages.
-
-You can see the plugin you need to explicitly :ref:`load in the technical reference
-<user_guide/checkers/extensions:optional checkers>`.
-
-I want to run pylint on each keystroke in my IDE. How do I do that?
----------------------------------------------------------------------
-
-Pylint full suite of checks will never be fast enough to run on every keystroke.
-However, some IDEs can run pylint  when the IDE opens or saves files.
-See, for example, the `Microsoft plugin for VS Code`_.
+    # disable wildcard-import, method-hidden and too-many-lines because I do
+    # not want it
+    disable= wildcard-import,
+     method-hidden,
+     too-many-lines
 
 
-That said, pylint is best suited for linting on save for small projects, for continuous
-integration jobs, or a git ``pre-push`` hook for big projects. The larger your repository
-is, the slower pylint will be.
+4.7 Why are there a bunch of messages disabled by default?
+----------------------------------------------------------
 
-If you want to make pylint faster for this type of use case, you can use the ``--errors-only``
-option, which will remove all the refactor, convention, and warning checks. You can also disable
-checks with inherently high complexity that need to analyse the full code base like
-``duplicate-code`` or ``cyclic-import`` (this list is not exhaustive).
+pylint does have some messages disabled by default, either because
+they are prone to false positives or that they are opinionated enough
+for not being included as default messages.
 
-.. _`Microsoft plugin for VS Code`: https://github.com/microsoft/vscode-pylint#readme
+You can see the plugin you need to explicitly `load in the technical reference`_
 
-Why do I have non-deterministic results when I try to parallelize pylint ?
---------------------------------------------------------------------------
+.. _`load in the technical reference`: http://pylint.pycqa.org/en/latest/technical_reference/extensions.html?highlight=load%20plugin
 
-pylint should analyse all your code at once in order to best infer the
-actual values that result from calls. If only some of the files are given, pylint might
-miss a particular value's type and produce inferior inference for the subset. Parallelization
-of pylint is not easy; we also discourage the use of the ``-j`` option if this matters to you.
+4.8 I am using another popular linter alongside pylint. Which messages should I disable to avoid duplicates?
+------------------------------------------------------------------------------------------------------------
 
-
-Which messages should I disable to avoid duplicates if I use other popular linters ?
-------------------------------------------------------------------------------------
-
-pycodestyle_: bad-indentation, bare-except, line-too-long, missing-final-newline, multiple-statements, singleton-comparison, trailing-newlines, trailing-whitespace, unnecessary-negation, unnecessary-semicolon, wrong-import-position
+pycodestyle_: unneeded-not, line-too-long, unnecessary-semicolon, trailing-whitespace, missing-final-newline, bad-indentation, multiple-statements, bare-except
 
 pyflakes_: undefined-variable, unused-import, unused-variable
 
@@ -108,7 +211,9 @@ pydocstyle_: missing-module-docstring, missing-class-docstring, missing-function
 
 pep8-naming_: invalid-name, bad-classmethod-argument, bad-mcs-classmethod-argument, no-self-argument
 
-isort_ and flake8-import-order_: ungrouped-imports, wrong-import-order
+isort_: wrong-import-order
+
+flake8-import-order_: wrong-import-order
 
 .. _`pycodestyle`: https://github.com/PyCQA/pycodestyle
 .. _`pyflakes`: https://github.com/PyCQA/pyflakes
@@ -118,34 +223,47 @@ isort_ and flake8-import-order_: ungrouped-imports, wrong-import-order
 .. _`isort`: https://github.com/pycqa/isort
 .. _`flake8-import-order`: https://github.com/PyCQA/flake8-import-order
 
-How do I avoid "access to undefined member" messages in my mixin classes?
--------------------------------------------------------------------------
 
-You should add the ``no-member`` message to your ``ignored-checks-for-mixins`` option
-and name your mixin class with a name which ends with "Mixin" or "mixin" (default)
-or change the default value by changing the ``mixin-class-rgx`` option.
+5. Classes and Inheritance
+==========================
 
-Where is the persistent data stored to compare between successive runs?
------------------------------------------------------------------------
 
-Analysis data are stored as a pickle file in a directory which is
-localized using the following rules:
+5.1 When is Pylint considering a class as an abstract class?
+-------------------------------------------------------------
 
-* value of the PYLINTHOME environment variable if set
-* "pylint" subdirectory of the user's XDG_CACHE_HOME if the environment variable is set, otherwise
-    - Linux: "~/.cache/pylint"
-    - macOS: "~/Library/Caches/pylint"
-    - Windows: "C:\\Users\\<username>\\AppData\\Local\\pylint"
-* ".pylint.d" directory in the current directory
+A class is considered as an abstract class if at least one of its
+methods is doing nothing but raising NotImplementedError.
 
-How does the website pylint dot org relate to this project?
------------------------------------------------------------
+5.2 How do I avoid "access to undefined member" messages in my mixin classes?
+-------------------------------------------------------------------------------
 
-Historically, pylint dot org served as the primary website for Pylint. However,
-we no longer have access to the domain. The current owners are monetizing
-this by displaying advertisements alongside outdated documentation without
-contributing to pylint at all. For the latest and official Pylint documentation,
-please visit `pylint.readthedocs.io <https://pylint.readthedocs.io/en/stable/>`_.
+To do so you have to set the ignore-mixin-members option to
+"yes" (this is the default value) and to name your mixin class with
+a name which ends with "mixin" (whatever case).
 
-Please see `issue 8934 <https://github.com/pylint-dev/pylint/issues/8934>`_
-for more details.
+
+6. Troubleshooting
+==================
+
+6.1 Pylint gave my code a negative rating out of ten. That can't be right!
+--------------------------------------------------------------------------
+
+Even though the final rating Pylint renders is nominally out of ten, there's no
+lower bound on it. By default, the formula to calculate score is ::
+
+    10.0 - ((float(5 * error + warning + refactor + convention) / statement) * 10)
+
+However, this option can be changed in the Pylint rc file. If having negative
+values really bugs you, you can set the formula to be the maximum of 0 and the
+above expression.
+
+
+6.2 I think I found a bug in Pylint. What should I do?
+-------------------------------------------------------
+
+Read :ref:`Bug reports, feedback`
+
+6.3 I have a question about Pylint that isn't answered here.
+------------------------------------------------------------
+
+Read :ref:`Mailing lists`

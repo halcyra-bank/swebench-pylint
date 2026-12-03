@@ -1,8 +1,9 @@
 """Check for else branches on loops with break and return only."""
-
+from __future__ import print_function
+__revision__ = 0
 
 def test_return_for():
-    """else + return is not acceptable."""
+    """else + return is not accetable."""
     for i in range(10):
         if i % 2:
             return i
@@ -11,7 +12,7 @@ def test_return_for():
     return None
 
 def test_return_while():
-    """else + return is not acceptable."""
+    """else + return is not accetable."""
     while True:
         return 1
     else:  # [useless-else-on-loop]
@@ -61,9 +62,9 @@ def test_break_in_orelse_deep():
     """no false positive for break in else deeply nested
     """
     for _ in range(10):
-        if 1 < 2:  # pylint: disable=comparison-of-constants
+        if 1 < 2:
             for _ in range(3):
-                if 3 < 2:  # pylint: disable=comparison-of-constants
+                if 3 < 2:
                     break
             else:
                 break
@@ -77,9 +78,9 @@ def test_break_in_orelse_deep2():
     for the inner for loop
     """
     for _ in range(10):
-        if 1 < 2:  # pylint: disable=comparison-of-constants
+        if 1 < 2:
             for _ in range(3):
-                if 3 < 2:  # pylint: disable=comparison-of-constants
+                if 3 < 2:
                     break
             else:
                 print("all right")
@@ -95,18 +96,8 @@ def test_break_in_orelse_deep3():
         for _ in range(3):
             pass
         else:
-            if 1 < 2:  # pylint: disable=comparison-of-constants
+            if 1 < 2:
                 break
     else:
         return True
     return False
-
-
-async def test_async_for_return(ait):
-    """else clause on an async for is as useless as on a for"""
-    async for i in ait:
-        if i:
-            return i
-    else:  # [useless-else-on-loop]
-        print("no break")
-    return None

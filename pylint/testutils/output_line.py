@@ -1,121 +1,96 @@
 # Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-# For details: https://github.com/pylint-dev/pylint/blob/main/LICENSE
-# Copyright (c) https://github.com/pylint-dev/pylint/blob/main/CONTRIBUTORS.txt
+# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE
 
-from __future__ import annotations
+import collections
+from typing import Any, NamedTuple
 
-from collections.abc import Sequence
-from typing import Any, NamedTuple, TypeVar
-
-from astroid import nodes
-
-from pylint.interfaces import UNDEFINED, Confidence
-from pylint.message.message import Message
-
-_T = TypeVar("_T")
+from pylint import interfaces
+from pylint.constants import PY38_PLUS
+from pylint.testutils.constants import UPDATE_OPTION
 
 
-class MessageTest(NamedTuple):
-    msg_id: str
-    line: int | None = None
-    node: nodes.NodeNG | None = None
-    args: Any | None = None
-    confidence: Confidence | None = UNDEFINED
-    col_offset: int | None = None
-    end_line: int | None = None
-    end_col_offset: int | None = None
-    """Used to test messages produced by pylint.
+class Message(
+    collections.namedtuple("Message", ["msg_id", "line", "node", "args", "confidence"])
+):
+    def __new__(cls, msg_id, line=None, node=None, args=None, confidence=None):
+        return tuple.__new__(cls, (msg_id, line, node, args, confidence))
 
-    Class name cannot start with Test as pytest doesn't allow constructors in test classes.
-    """
+    def __eq__(self, other):
+        if isinstance(other, Message):
+            if self.confidence and other.confidence:
+                return super().__eq__(other)
+            return self[:-1] == other[:-1]
+        return NotImplemented  # pragma: no cover
+
+
+class MalformedOutputLineException(Exception):
+    def __init__(self, row, exception):
+        example = "msg-symbolic-name:42:27:MyClass.my_function:The message"
+        other_example = "msg-symbolic-name:7:42::The message"
+        expected = [
+            "symbol",
+            "line",
+            "column",
+            "MyClass.myFunction, (or '')",
+            "Message",
+            "confidence",
+        ]
+        reconstructed_row = ""
+        i = 0
+        try:
+            for i, column in enumerate(row):
+                reconstructed_row += f"\t{expected[i]}='{column}' ?\n"
+            for missing in expected[i + 1 :]:
+                reconstructed_row += f"\t{missing}= Nothing provided !\n"
+        except IndexError:
+            pass
+        raw = ":".join(row)
+        msg = f"""\
+{exception}
+
+Expected '{example}' or '{other_example}' but we got '{raw}':
+{reconstructed_row}
+
+Try updating it with: 'python tests/test_functional.py {UPDATE_OPTION}'"""
+        Exception.__init__(self, msg)
 
 
 class OutputLine(NamedTuple):
     symbol: str
     lineno: int
-    column: int
-    end_lineno: int | None
-    end_column: int | None
-    object: str
+    column: str
+    object: Any
     msg: str
-    confidence: str
+    confidence: interfaces.Confidence
 
     @classmethod
-    def from_msg(cls, msg: Message, check_endline: bool = True) -> OutputLine:
-        """Create an OutputLine from a Pylint Message."""
-        column = cls._get_column(msg.column)
-        end_line = cls._get_end_line_and_end_col(msg.end_line, check_endline)
-        end_column = cls._get_end_line_and_end_col(msg.end_column, check_endline)
+    def from_msg(cls, msg):
+        column = cls.get_column(msg.column)
         return cls(
             msg.symbol,
             msg.line,
             column,
-            end_line,
-            end_column,
             msg.obj or "",
             msg.msg.replace("\r\n", "\n"),
-            msg.confidence.name,
+            msg.confidence.name
+            if msg.confidence != interfaces.UNDEFINED
+            else interfaces.HIGH.name,
         )
-
-    @staticmethod
-    def _get_column(column: str | int) -> int:
-        """Handle column numbers."""
-        return int(column)
-
-    @staticmethod
-    def _get_end_line_and_end_col(value: _T, check_endline: bool) -> _T | None:
-        """Used to make end_line and end_column None as indicated by our version
-        compared to `min_pyver_end_position`.
-        """
-        if not check_endline:
-            return None  # pragma: no cover
-        return value
 
     @classmethod
-    def from_csv(
-        cls, row: Sequence[str] | str, check_endline: bool = True
-    ) -> OutputLine:
-        """Create an OutputLine from a comma separated list (the functional tests
-        expected output .txt files).
-        """
-        if isinstance(row, str):
-            row = row.split(",")
+    def get_column(cls, column):
+        if not PY38_PLUS:
+            return ""  # pragma: no cover
+        return str(column)
+
+    @classmethod
+    def from_csv(cls, row):
         try:
-            line = int(row[1])
-            column = cls._get_column(row[2])
-            end_line = cls._value_to_optional_int(
-                cls._get_end_line_and_end_col(row[3], check_endline)
-            )
-            end_column = cls._value_to_optional_int(
-                cls._get_end_line_and_end_col(row[4], check_endline)
-            )
-            # symbol, line, column, end_line, end_column, node, msg, confidences
-            assert len(row) == 8
-            return cls(
-                row[0], line, column, end_line, end_column, row[5], row[6], row[7]
-            )
-        except Exception:  # pylint: disable=broad-except
-            # We need this to not fail for the update script to work.
-            return cls("", 0, 0, None, None, "", "", "")
+            confidence = row[5] if len(row) == 6 else interfaces.HIGH.name
+            column = cls.get_column(row[2])
+            return cls(row[0], int(row[1]), column, row[3], row[4], confidence)
+        except Exception as e:
+            raise MalformedOutputLineException(row, e) from e
 
-    def to_csv(self) -> tuple[str, str, str, str, str, str, str, str]:
-        """Convert an OutputLine to a tuple of string to be written by a
-        csv-writer.
-        """
-        return (
-            str(self.symbol),
-            str(self.lineno),
-            str(self.column),
-            str(self.end_lineno),
-            str(self.end_column),
-            str(self.object),
-            str(self.msg),
-            str(self.confidence),
-        )
-
-    @staticmethod
-    def _value_to_optional_int(value: str | None) -> int | None:
-        """Checks if a (stringified) value should be None or a Python integer."""
-        if value == "None" or not value:
-            return None
-        return int(value)
+    def to_csv(self):
+        return tuple(self)

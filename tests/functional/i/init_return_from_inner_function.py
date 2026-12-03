@@ -1,8 +1,9 @@
-# pylint: disable=too-few-public-methods
+# pylint: disable=too-few-public-methods, useless-object-inheritance
 """#10075"""
 
+__revision__ = 1
 
-class Aaa:
+class Aaa(object):
     """docstring"""
     def __init__(self):
         def inner_function(arg):
